@@ -1,6 +1,6 @@
 ## Rabbit
 
-Track monthly expense with this simple app written in Go.
+Track monthly expenses with this simple app written in Go.
 
 WIP. Revamping an old Django project and re-writing it in Go. This will eventually be a standalone app.
 
