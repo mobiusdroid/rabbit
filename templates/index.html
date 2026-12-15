@@ -1,55 +1,211 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
+    <meta charset="utf-8">
     <title>Expense Tracker</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
+    <style>
+        :root {
+            --pico-spacing: 0.75rem;
+            --pico-typography-spacing-vertical: 0.75rem;
+            --pico-form-element-spacing-vertical: 0.4rem;
+            --pico-form-element-spacing-horizontal: 0.6rem;
+        }
+        /* Pico grows the root font up to 131% on wide screens, which oversizes everything.
+           Phones keep 100% because iOS zooms the page when focusing inputs under 16px. */
+        @media (min-width: 576px) {
+            :root {
+                --pico-font-size: 87.5%;
+            }
+            main.container {
+                max-width: 900px;
+            }
+            button[type=submit] {
+                width: auto;
+            }
+        }
+        h1 {
+            --pico-font-size: 1.6rem;
+        }
+        h2 {
+            --pico-font-size: 1.25rem;
+        }
+        td {
+            overflow-wrap: anywhere;
+        }
+        @media (min-width: 576px) {
+            /* Each category is its own table, so auto layout would size columns differently in each. */
+            table {
+                table-layout: fixed;
+            }
+            th.date {
+                width: 14rem;
+            }
+            th.amount {
+                width: 8rem;
+            }
+        }
+        /* Three columns are too cramped on phones, so each row becomes a two-line list item.
+           The markup carries explicit table roles because changing display drops the implicit ones. */
+        @media (max-width: 575.98px) {
+            table, tbody, tfoot {
+                display: block;
+            }
+            /* Clipped rather than display: none so screen readers still get the column names. */
+            thead {
+                position: absolute;
+                width: 1px;
+                height: 1px;
+                overflow: hidden;
+                clip-path: inset(50%);
+            }
+            tbody tr, tfoot tr {
+                display: grid;
+                grid-template-columns: minmax(0, 1fr) auto;
+                column-gap: 1rem;
+                padding: 0.5rem 0;
+                border-bottom: 1px solid var(--pico-muted-border-color);
+            }
+            tfoot tr {
+                border-bottom: 0;
+            }
+            tbody td, tfoot th, tfoot td {
+                padding: 0;
+                border: 0;
+            }
+            td.expense, td.amount {
+                grid-row: 1;
+            }
+            td.expense {
+                grid-column: 1;
+            }
+            td.amount {
+                grid-column: 2;
+            }
+            td.date {
+                grid-row: 2;
+                grid-column: 1 / -1;
+                color: var(--pico-muted-color);
+                font-size: 0.875rem;
+            }
+        }
+        .amount {
+            text-align: right;
+            white-space: nowrap;
+        }
+        article {
+            box-shadow: none;
+            border: 1px solid var(--pico-muted-border-color);
+        }
+    </style>
 </head>
 <body>
-    <h2>Add Category</h2>
-    <p>
-        <form action="/add-category" method="POST">
-            <input type="text" name="name" placeholder="Category name..." required>
-            <input type="text" name="description" placeholder="Category description..." >
-            <button type="submit">Save</button>
-        </form>
-    </p>
+    <main class="container">
+        <h1>Expense Tracker</h1>
 
-    {{if .Categories}}
-    <h2>Add Expense Item</h2>
-    <p>
-        <form action="/add-expense-item" method="POST">
-            <input type="text" name="name" placeholder="Expense item name..." required>
-            <input type="text" name="description" placeholder="Expense item description...">
-            <select id="category_id" name="category_id" required>
-                {{range .Categories}}
-                <option value="{{.ID}}">{{.Name}}</option>
-                {{end}}
-            </select>
-            <input type="datetime-local" name="timestamp" required>
-            <input type="number" name="amount" placeholder="Amount..." step="0.01" min="0" required>
-            <button type="submit">Save</button>
-        </form>
-    </p>
-    {{end}}
+        <section>
+            <h2>Add Category</h2>
+            <form action="/add-category" method="POST">
+                <div class="grid">
+                    <label>
+                        Name
+                        <input type="text" name="name" placeholder="Category name..." aria-label="Category name" required>
+                    </label>
+                    <label>
+                        Description
+                        <input type="text" name="description" placeholder="Category description..." aria-label="Category description">
+                    </label>
+                </div>
+                <button type="submit">Save</button>
+            </form>
+        </section>
 
-    <h2>Categories and Expenses</h2>
-    {{range .Categories}}
-        <h3>{{.Name}}:</h3>
-        <p>{{.Description}}</p>
-
-        {{if .Items}}
-        <ul>
-            {{range .Items}}
-            <li>{{prettyDate .Timestamp}}: <strong>{{.Name}}</strong>, ${{printf "%.2f" .Amount}}{{if .Description}} ({{.Description}}){{end}}</li>
-            {{end}}
-            <li><strong>Total:</strong> ${{printf "%.2f" .Total}}</li>
-        </ul>
-        {{else}}
-        <p>No expenses yet.</p>
+        {{if .Categories}}
+        <section>
+            <h2>Add Expense Item</h2>
+            <form action="/add-expense-item" method="POST">
+                <div class="grid">
+                    <label>
+                        Name
+                        <input type="text" name="name" placeholder="Expense item name..." required>
+                    </label>
+                    <label>
+                        Description
+                        <input type="text" name="description" placeholder="Expense item description...">
+                    </label>
+                </div>
+                <div class="grid">
+                    <label>
+                        Category
+                        <select name="category_id" required>
+                            {{range .Categories}}
+                            <option value="{{.ID}}">{{.Name}}</option>
+                            {{end}}
+                        </select>
+                    </label>
+                    <label>
+                        Date
+                        <input type="datetime-local" name="timestamp" required>
+                    </label>
+                    <label>
+                        Amount
+                        <input type="number" name="amount" placeholder="0.00" step="0.01" min="0" required>
+                    </label>
+                </div>
+                <button type="submit">Save</button>
+            </form>
+        </section>
         {{end}}
-    {{else}}
-        <p>No categories yet.</p>
-    {{end}}
-    <h3>Total Expenses This Month</h3>
-    <p>${{printf "%.2f" .MonthTotal}}</p>
+
+        <section>
+            <h2>Categories and Expenses</h2>
+            {{range .Categories}}
+            <article>
+                <header>
+                    <strong>{{.Name}}</strong>
+                    {{if .Description}}<br><small>{{.Description}}</small>{{end}}
+                </header>
+                {{if .Items}}
+                <div class="overflow-auto">
+                    <table role="table">
+                        <thead role="rowgroup">
+                            <tr role="row">
+                                <th role="columnheader" scope="col" class="date">Date</th>
+                                <th role="columnheader" scope="col">Expense</th>
+                                <th role="columnheader" scope="col" class="amount">Amount</th>
+                            </tr>
+                        </thead>
+                        <tbody role="rowgroup">
+                            {{range .Items}}
+                            <tr role="row">
+                                <td role="cell" class="date">{{prettyDate .Timestamp}}</td>
+                                <td role="cell" class="expense">{{.Name}}{{if .Description}}<br><small>{{.Description}}</small>{{end}}</td>
+                                <td role="cell" class="amount">${{printf "%.2f" .Amount}}</td>
+                            </tr>
+                            {{end}}
+                        </tbody>
+                        <tfoot role="rowgroup">
+                            <tr role="row">
+                                <th role="rowheader" scope="row" colspan="2">Total</th>
+                                <td role="cell" class="amount"><strong>${{printf "%.2f" .Total}}</strong></td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+                {{else}}
+                <p>No expenses yet.</p>
+                {{end}}
+            </article>
+            {{else}}
+            <p>No categories yet.</p>
+            {{end}}
+        </section>
+
+        <section>
+            <h2>Total Expenses This Month</h2>
+            <p><strong>${{printf "%.2f" .MonthTotal}}</strong></p>
+        </section>
+    </main>
 </body>
 </html>
