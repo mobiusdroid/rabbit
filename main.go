@@ -70,7 +70,7 @@ func homeHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func loadCategoriesWithItems() ([]Category, error) {
-	rows, err := db.Query("SELECT id, name, COALESCE(description, '') FROM categories ORDER BY id DESC")
+	rows, err := db.Query("SELECT id, name, COALESCE(description, '') FROM categories ORDER BY LOWER(name) ASC")
 	if err != nil {
 		return nil, err
 	}
