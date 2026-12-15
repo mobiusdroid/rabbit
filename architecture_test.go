@@ -1,0 +1,81 @@
+package main
+
+import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// matches returns the sorted, unique first capture groups of pattern in text.
+func matches(pattern, text string) []string {
+	var found []string
+	for _, m := range regexp.MustCompile(pattern).FindAllStringSubmatch(text, -1) {
+		found = append(found, m[1])
+	}
+	slices.Sort(found)
+	return slices.Compact(found)
+}
+
+// TestArchitectureMatchesCode checks the diagram and the code list the same parts.
+func TestArchitectureMatchesCode(t *testing.T) {
+	doc, err := os.ReadFile("docs/ARCHITECTURE.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	diagrams := matches("(?s)```mermaid\n(.*?)```", string(doc))
+	if len(diagrams) != 1 {
+		t.Fatalf("found %d mermaid diagrams, want 1", len(diagrams))
+	}
+	diagram := diagrams[0]
+
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var source strings.Builder
+	var functions []string
+	for _, file := range files {
+		if strings.HasSuffix(file, "_test.go") {
+			continue
+		}
+		content, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		source.Write(content)
+		parsed, err := parser.ParseFile(token.NewFileSet(), file, content, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, decl := range parsed.Decls {
+			if fn, ok := decl.(*ast.FuncDecl); ok {
+				functions = append(functions, fn.Name.Name)
+			}
+		}
+	}
+	slices.Sort(functions)
+	templates, err := filepath.Glob("templates/*.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		kind           string
+		code, diagrams []string
+	}{
+		{"functions", functions, matches(`"(\w+)\(\)"`, diagram)},
+		{"routes", matches(`HandleFunc\("([^"]+)"`, source.String()), matches(`"(?:GET|POST) (/[^"]*)"`, diagram)},
+		{"tables", matches(`CREATE TABLE IF NOT EXISTS (\w+)`, source.String()), matches(`"table (\w+)"`, diagram)},
+		{"templates", templates, matches(`(templates/[\w.-]+)`, diagram)},
+	} {
+		if len(tc.code) == 0 || !slices.Equal(tc.code, tc.diagrams) {
+			t.Errorf("%s differ:\n  code:    %v\n  diagram: %v", tc.kind, tc.code, tc.diagrams)
+		}
+	}
+}

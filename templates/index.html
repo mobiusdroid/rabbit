@@ -110,11 +110,13 @@
                 <div class="grid">
                     <label>
                         Name
-                        <input type="text" name="name" placeholder="Category name..." aria-label="Category name" required>
+                        <input type="text" name="name" placeholder="Category name..." aria-label="Category name" required maxlength="100" value="{{.CategoryForm.Name}}" {{with .CategoryForm.Errors.name}}aria-invalid="true" aria-describedby="category-name-error"{{end}}>
+                        {{with .CategoryForm.Errors.name}}<small id="category-name-error">{{.}}</small>{{end}}
                     </label>
                     <label>
                         Description
-                        <input type="text" name="description" placeholder="Category description..." aria-label="Category description">
+                        <input type="text" name="description" placeholder="Category description..." aria-label="Category description" maxlength="500" value="{{.CategoryForm.Description}}" {{with .CategoryForm.Errors.description}}aria-invalid="true" aria-describedby="category-description-error"{{end}}>
+                        {{with .CategoryForm.Errors.description}}<small id="category-description-error">{{.}}</small>{{end}}
                     </label>
                 </div>
                 <button type="submit">Save</button>
@@ -128,29 +130,34 @@
                 <div class="grid">
                     <label>
                         Name
-                        <input type="text" name="name" placeholder="Expense item name..." required>
+                        <input type="text" name="name" placeholder="Expense item name..." required maxlength="100" value="{{.ExpenseForm.Name}}" {{with .ExpenseForm.Errors.name}}aria-invalid="true" aria-describedby="expense-name-error"{{end}}>
+                        {{with .ExpenseForm.Errors.name}}<small id="expense-name-error">{{.}}</small>{{end}}
                     </label>
                     <label>
                         Description
-                        <input type="text" name="description" placeholder="Expense item description...">
+                        <input type="text" name="description" placeholder="Expense item description..." maxlength="500" value="{{.ExpenseForm.Description}}" {{with .ExpenseForm.Errors.description}}aria-invalid="true" aria-describedby="expense-description-error"{{end}}>
+                        {{with .ExpenseForm.Errors.description}}<small id="expense-description-error">{{.}}</small>{{end}}
                     </label>
                 </div>
                 <div class="grid">
                     <label>
                         Category
-                        <select name="category_id" required>
+                        <select name="category_id" required {{with .ExpenseForm.Errors.category_id}}aria-invalid="true" aria-describedby="expense-category-id-error"{{end}}>
                             {{range .Categories}}
-                            <option value="{{.ID}}">{{.Name}}</option>
+                            <option value="{{.ID}}"{{if eq .ID $.ExpenseForm.CategoryID}} selected{{end}}>{{.Name}}</option>
                             {{end}}
                         </select>
+                        {{with .ExpenseForm.Errors.category_id}}<small id="expense-category-id-error">{{.}}</small>{{end}}
                     </label>
                     <label>
                         Date
-                        <input type="datetime-local" name="timestamp" required>
+                        <input type="datetime-local" name="timestamp" required min="2000-01-01T00:00" max="2099-12-31T23:59" value="{{.ExpenseForm.Timestamp}}" {{with .ExpenseForm.Errors.timestamp}}aria-invalid="true" aria-describedby="expense-timestamp-error"{{end}}>
+                        {{with .ExpenseForm.Errors.timestamp}}<small id="expense-timestamp-error">{{.}}</small>{{end}}
                     </label>
                     <label>
                         Amount
-                        <input type="number" name="amount" placeholder="0.00" step="0.01" min="0" required>
+                        <input type="number" name="amount" placeholder="0.00" step="0.01" min="0" required max="99999999.99" value="{{.ExpenseForm.Amount}}" {{with .ExpenseForm.Errors.amount}}aria-invalid="true" aria-describedby="expense-amount-error"{{end}}>
+                        {{with .ExpenseForm.Errors.amount}}<small id="expense-amount-error">{{.}}</small>{{end}}
                     </label>
                 </div>
                 <button type="submit">Save</button>
