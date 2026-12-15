@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Expense Tracker</title>
+</head>
+<body>
+    <h2>Add a Category</h2>
+    <form action="/add-category" method="POST">
+        <input type="text" name="name" placeholder="Category name..." required>
+        <input type="text" name="description" placeholder="Category description..." >
+        <button type="submit">Save</button>
+    </form>
+
+    <h2>Categories and Expenses</h2>
+    {{range .Categories}}
+        <h3>{{.Name}}:</h3>
+        <p>{{.Description}}</p>
+
+        {{if .Items}}
+        <ul>
+            {{range .Items}}
+            <li>{{prettyDate .Timestamp}}: <strong>{{.Name}}</strong>, {{printf "%.2f" .Amount}}{{if .Description}} ({{.Description}}){{end}}</li>
+            {{end}}
+            <li><strong>Total:</strong> ${{printf "%.2f" .Total}}</li>
+        </ul>
+        {{else}}
+        <p>No expenses yet.</p>
+        {{end}}
+
+        <form action="/add-expense-item" method="POST">
+            <label>Add expense item:</label><br>
+            <input type="text" name="name" placeholder="Expense item name..." required>
+            <input type="text" name="description" placeholder="Expense item description..." >
+            <input type="datetime-local" name="timestamp" required>
+            <input type="number" name="amount" placeholder="Amount..." step="0.01" min="0" required>
+            <input type="hidden" name="category_id" value="{{.ID}}">
+            <button type="submit">Save</button>
+        </form>        
+    {{else}}
+        <p>No categories yet.</p>
+    {{end}}
+    <h3>Total Expenses This Month</h3>
+    <p>${{printf "%.2f" .MonthTotal}}</p>
+</body>
+</html>
