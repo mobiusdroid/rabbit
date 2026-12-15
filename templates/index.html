@@ -39,7 +39,7 @@
         {{if .Items}}
         <ul>
             {{range .Items}}
-            <li>{{prettyDate .Timestamp}}: <strong>{{.Name}}</strong>, {{printf "%.2f" .Amount}}{{if .Description}} ({{.Description}}){{end}}</li>
+            <li>{{prettyDate .Timestamp}}: <strong>{{.Name}}</strong>, ${{printf "%.2f" .Amount}}{{if .Description}} ({{.Description}}){{end}}</li>
             {{end}}
             <li><strong>Total:</strong> ${{printf "%.2f" .Total}}</li>
         </ul>
