@@ -22,14 +22,20 @@ import (
 const (
 	maxNameLength        = 100
 	maxDescriptionLength = 500
-	maxAmount            = 99999999.99
-	minYear              = 2000
-	maxYear              = 2099
-	maxFormBytes         = 64 << 10
+	// Matches the DECIMAL(10, 2) column, whose precision SQLite does not enforce.
+	maxAmount = 99999999.99
+	// Catches half-typed years such as 0026, which date inputs happily submit.
+	minYear      = 2000
+	maxYear      = 2099
+	maxFormBytes = 64 << 10
 )
 
+// strconv.ParseFloat alone would also accept NaN, Inf, hex and exponents.
 var amountPattern = regexp.MustCompile(`^(\d+(\.\d{1,2})?|\.\d{1,2})$`)
 
+var db *sql.DB
+
+// Category is an expense category. Items and Total cover the current month only.
 type Category struct {
 	ID          int
 	Name        string
@@ -40,6 +46,7 @@ type Category struct {
 	Total       float64
 }
 
+// ExpenseItem is a single saved expense belonging to the category CategoryID.
 type ExpenseItem struct {
 	ID          int
 	Name        string
@@ -49,16 +56,18 @@ type ExpenseItem struct {
 	CategoryID  int
 }
 
-var db *sql.DB
-
+// FormErrors maps a form field name to the message shown beside that field.
 type FormErrors map[string]string
 
+// CategoryForm holds a submitted category and any validation errors.
 type CategoryForm struct {
 	Name        string
 	Description string
 	Errors      FormErrors
 }
 
+// ExpenseForm holds a submitted expense item and any validation errors.
+// Timestamp and Amount stay as text so rejected input can be shown again.
 type ExpenseForm struct {
 	Name        string
 	Description string
@@ -86,6 +95,8 @@ type HomePage struct {
 	ExpenseForm  ExpenseForm
 }
 
+// formatTime converts ts, an RFC 3339 timestamp, to a readable date. It returns
+// "N/A" for an empty ts, and ts unchanged if it cannot be parsed.
 func formatTime(ts string) string {
 	if ts == "" {
 		return "N/A"
@@ -99,10 +110,14 @@ func formatTime(ts string) string {
 	return t.Format("Jan 2, 2006 @ 3:04 PM")
 }
 
+// homeHandler writes the home page with empty forms to w. The request r is unused.
 func homeHandler(w http.ResponseWriter, r *http.Request) {
 	renderHome(w, http.StatusOK, HomePage{})
 }
 
+// renderHome loads the categories and budget into page and writes it to w with
+// the given HTTP status. Callers set the form fields of page to redisplay
+// rejected input. If loading or rendering fails, it writes a 500 response.
 func renderHome(w http.ResponseWriter, status int, page HomePage) {
 	categories, err := loadCategoriesWithItems()
 	if err != nil {
@@ -135,6 +150,7 @@ func renderHome(w http.ResponseWriter, status int, page HomePage) {
 
 	tmpl := template.Must(template.New("index.html").Funcs(funcMap).ParseFiles("templates/index.html"))
 
+	// Buffered so a template failure can still be reported as a 500.
 	var body bytes.Buffer
 	if err := tmpl.Execute(&body, page); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -145,6 +161,9 @@ func renderHome(w http.ResponseWriter, status int, page HomePage) {
 	body.WriteTo(w)
 }
 
+// loadCategoriesWithItems returns all categories sorted by name, each with its
+// expense items and total for the current month. The error is non-nil if a
+// query fails.
 func loadCategoriesWithItems() ([]Category, error) {
 	rows, err := db.Query("SELECT id, name, COALESCE(description, '') FROM categories ORDER BY LOWER(name) ASC")
 	if err != nil {
@@ -210,6 +229,9 @@ func loadBudget(month string) (sql.NullFloat64, error) {
 	return budget, err
 }
 
+// parsePostForm reads the size-limited form body of r and returns true on
+// success. If the body is malformed or too large, it writes an error response
+// to w and returns false.
 func parsePostForm(w http.ResponseWriter, r *http.Request) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
 	err := r.ParseForm()
@@ -226,6 +248,8 @@ func parsePostForm(w http.ResponseWriter, r *http.Request) bool {
 	return false
 }
 
+// validateText records an error in errs under field if value is not valid
+// UTF-8, is longer than maxLength characters, or is empty while required.
 func validateText(errs FormErrors, field, value string, maxLength int, required bool) {
 	switch {
 	case required && value == "":
@@ -237,6 +261,8 @@ func validateText(errs FormErrors, field, value string, maxLength int, required 
 	}
 }
 
+// validateTimestamp returns an error message if value is not a datetime-local
+// date within the supported years, or "" if it is valid.
 func validateTimestamp(value string) string {
 	if value == "" {
 		return "This field is required."
@@ -255,6 +281,8 @@ func validateTimestamp(value string) string {
 	return ""
 }
 
+// validateAmount returns an error message if value is not a non-negative amount
+// of at most maxAmount with up to two decimals, or "" if it is valid.
 func validateAmount(value string) string {
 	if value == "" {
 		return "This field is required."
@@ -268,6 +296,8 @@ func validateAmount(value string) string {
 	return ""
 }
 
+// newCategoryForm reads a category from the parsed form of r and returns it
+// with any validation errors.
 func newCategoryForm(r *http.Request) CategoryForm {
 	form := CategoryForm{
 		Name:        strings.TrimSpace(r.PostFormValue("name")),
@@ -279,6 +309,9 @@ func newCategoryForm(r *http.Request) CategoryForm {
 	return form
 }
 
+// newExpenseForm reads an expense item from the parsed form of r and returns
+// it with any validation errors. The error is non-nil only if the category
+// lookup fails.
 func newExpenseForm(r *http.Request) (ExpenseForm, error) {
 	form := ExpenseForm{
 		Name:        strings.TrimSpace(r.PostFormValue("name")),
@@ -303,6 +336,7 @@ func newExpenseForm(r *http.Request) (ExpenseForm, error) {
 	}
 	form.CategoryID = id
 
+	// SQLite ignores foreign keys by default, so the insert would not catch this.
 	var exists bool
 	if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM categories WHERE id = ?)", id).Scan(&exists); err != nil {
 		return form, err
@@ -313,11 +347,14 @@ func newExpenseForm(r *http.Request) (ExpenseForm, error) {
 	return form, nil
 }
 
+// isUniqueViolation reports whether err is a SQLite UNIQUE constraint failure.
 func isUniqueViolation(err error) bool {
 	var sqliteErr *sqlite.Error
 	return errors.As(err, &sqliteErr) && sqliteErr.Code() == sqlite3.SQLITE_CONSTRAINT_UNIQUE
 }
 
+// addCategoryHandler saves the category submitted in r and redirects home
+// through w. Invalid input redisplays the form with errors instead.
 func addCategoryHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
@@ -345,6 +382,8 @@ func addCategoryHandler(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
+// addExpenseItemHandler saves the expense item submitted in r and redirects
+// home through w. Invalid input redisplays the form with errors instead.
 func addExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
@@ -430,6 +469,8 @@ func setBudgetHandler(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
+// openDB opens the SQLite database at path, creating the file and any missing
+// tables, and returns the connection. The error is non-nil if either fails.
 func openDB(path string) (*sql.DB, error) {
 	conn, err := sql.Open("sqlite", path)
 	if err != nil {
@@ -463,6 +504,7 @@ func openDB(path string) (*sql.DB, error) {
 	return conn, nil
 }
 
+// main opens the database and starts the web server.
 func main() {
 	var err error
 	db, err = openDB("notes.db")
