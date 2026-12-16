@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"html/template"
 	"log"
+	"math"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -21,15 +22,12 @@ import (
 const (
 	maxNameLength        = 100
 	maxDescriptionLength = 500
-	// Matches the DECIMAL(10, 2) column, whose precision SQLite does not enforce.
-	maxAmount = 99999999.99
-	// Catches half-typed years such as 0026, which date inputs happily submit.
-	minYear      = 2000
-	maxYear      = 2099
-	maxFormBytes = 64 << 10
+	maxAmount            = 99999999.99
+	minYear              = 2000
+	maxYear              = 2099
+	maxFormBytes         = 64 << 10
 )
 
-// strconv.ParseFloat alone would also accept NaN, Inf, hex and exponents.
 var amountPattern = regexp.MustCompile(`^(\d+(\.\d{1,2})?|\.\d{1,2})$`)
 
 type Category struct {
@@ -53,18 +51,14 @@ type ExpenseItem struct {
 
 var db *sql.DB
 
-// FormErrors maps a form field name to the message shown beside that field.
 type FormErrors map[string]string
 
-// CategoryForm holds a submitted category and any validation errors.
 type CategoryForm struct {
 	Name        string
 	Description string
 	Errors      FormErrors
 }
 
-// ExpenseForm holds a submitted expense item and any validation errors.
-// Timestamp and Amount stay as text so rejected input can be shown again.
 type ExpenseForm struct {
 	Name        string
 	Description string
@@ -74,16 +68,24 @@ type ExpenseForm struct {
 	Errors      FormErrors
 }
 
-// HomePage is the data rendered by templates/index.html.
+// BudgetForm holds a submitted monthly budget and any validation errors.
+type BudgetForm struct {
+	Amount string
+	Errors FormErrors
+}
+
+// HomePage is the data rendered by templates/index.html. Budget is invalid when
+// none is set for the current month, and Remaining is negative when overspent.
 type HomePage struct {
 	Categories   []Category
 	MonthTotal   float64
+	Budget       sql.NullFloat64
+	Remaining    float64
+	BudgetForm   BudgetForm
 	CategoryForm CategoryForm
 	ExpenseForm  ExpenseForm
 }
 
-// formatTime converts an RFC 3339 timestamp to a readable date. It returns
-// "N/A" for an empty ts, and ts unchanged if it cannot be parsed.
 func formatTime(ts string) string {
 	if ts == "" {
 		return "N/A"
@@ -97,13 +99,10 @@ func formatTime(ts string) string {
 	return t.Format("Jan 2, 2006 @ 3:04 PM")
 }
 
-// homeHandler serves the home page with empty forms.
 func homeHandler(w http.ResponseWriter, r *http.Request) {
 	renderHome(w, http.StatusOK, HomePage{})
 }
 
-// renderHome loads the categories into page and writes it to w with the given
-// HTTP status. Callers set the form fields of page to redisplay rejected input.
 func renderHome(w http.ResponseWriter, status int, page HomePage) {
 	categories, err := loadCategoriesWithItems()
 	if err != nil {
@@ -116,13 +115,26 @@ func renderHome(w http.ResponseWriter, status int, page HomePage) {
 		page.MonthTotal += c.Total
 	}
 
+	page.Budget, err = loadBudget(currentMonth())
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if page.Budget.Valid {
+		// Summed floats drift, which could report a fully spent budget as overspent.
+		page.Remaining = (math.Round(page.Budget.Float64*100) - math.Round(page.MonthTotal*100)) / 100
+		if page.BudgetForm.Errors == nil {
+			page.BudgetForm.Amount = fmt.Sprintf("%.2f", page.Budget.Float64)
+		}
+	}
+
 	funcMap := template.FuncMap{
 		"prettyDate": formatTime,
+		"abs":        math.Abs,
 	}
 
 	tmpl := template.Must(template.New("index.html").Funcs(funcMap).ParseFiles("templates/index.html"))
 
-	// Buffered so a template failure can still be reported as a 500.
 	var body bytes.Buffer
 	if err := tmpl.Execute(&body, page); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -133,8 +145,6 @@ func renderHome(w http.ResponseWriter, status int, page HomePage) {
 	body.WriteTo(w)
 }
 
-// loadCategoriesWithItems returns all categories sorted by name, each with its
-// expense items and total for the current month.
 func loadCategoriesWithItems() ([]Category, error) {
 	rows, err := db.Query("SELECT id, name, COALESCE(description, '') FROM categories ORDER BY LOWER(name) ASC")
 	if err != nil {
@@ -183,8 +193,23 @@ func loadCategoriesWithItems() ([]Category, error) {
 	return categories, itemRows.Err()
 }
 
-// parsePostForm reads the size-limited form body of r. It writes an error
-// response to w and returns false if the body is malformed or too large.
+// currentMonth returns the current local month as YYYY-MM, the key of the
+// monthly_budget table.
+func currentMonth() string {
+	return time.Now().Format("2006-01")
+}
+
+// loadBudget returns the budget for month, given as YYYY-MM. The result is
+// invalid if no budget is set, and the error is non-nil only if the query fails.
+func loadBudget(month string) (sql.NullFloat64, error) {
+	var budget sql.NullFloat64
+	err := db.QueryRow("SELECT amount FROM monthly_budget WHERE month = ?", month).Scan(&budget)
+	if errors.Is(err, sql.ErrNoRows) {
+		return budget, nil
+	}
+	return budget, err
+}
+
 func parsePostForm(w http.ResponseWriter, r *http.Request) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
 	err := r.ParseForm()
@@ -201,8 +226,6 @@ func parsePostForm(w http.ResponseWriter, r *http.Request) bool {
 	return false
 }
 
-// validateText records an error in errs under field if value is not valid
-// UTF-8, is longer than maxLength characters, or is empty while required.
 func validateText(errs FormErrors, field, value string, maxLength int, required bool) {
 	switch {
 	case required && value == "":
@@ -214,8 +237,6 @@ func validateText(errs FormErrors, field, value string, maxLength int, required 
 	}
 }
 
-// validateTimestamp returns an error message for a value that is not a
-// datetime-local date within the supported years, or "" if it is valid.
 func validateTimestamp(value string) string {
 	if value == "" {
 		return "This field is required."
@@ -234,8 +255,6 @@ func validateTimestamp(value string) string {
 	return ""
 }
 
-// validateAmount returns an error message for a value that is not a
-// non-negative amount with at most two decimals, or "" if it is valid.
 func validateAmount(value string) string {
 	if value == "" {
 		return "This field is required."
@@ -249,8 +268,6 @@ func validateAmount(value string) string {
 	return ""
 }
 
-// newCategoryForm reads a category from the parsed form of r and returns it
-// with any validation errors.
 func newCategoryForm(r *http.Request) CategoryForm {
 	form := CategoryForm{
 		Name:        strings.TrimSpace(r.PostFormValue("name")),
@@ -262,9 +279,6 @@ func newCategoryForm(r *http.Request) CategoryForm {
 	return form
 }
 
-// newExpenseForm reads an expense item from the parsed form of r and returns
-// it with any validation errors. The error is non-nil only if the category
-// lookup fails.
 func newExpenseForm(r *http.Request) (ExpenseForm, error) {
 	form := ExpenseForm{
 		Name:        strings.TrimSpace(r.PostFormValue("name")),
@@ -289,7 +303,6 @@ func newExpenseForm(r *http.Request) (ExpenseForm, error) {
 	}
 	form.CategoryID = id
 
-	// SQLite ignores foreign keys by default, so the insert would not catch this.
 	var exists bool
 	if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM categories WHERE id = ?)", id).Scan(&exists); err != nil {
 		return form, err
@@ -300,14 +313,11 @@ func newExpenseForm(r *http.Request) (ExpenseForm, error) {
 	return form, nil
 }
 
-// isUniqueViolation reports whether err is a SQLite UNIQUE constraint failure.
 func isUniqueViolation(err error) bool {
 	var sqliteErr *sqlite.Error
 	return errors.As(err, &sqliteErr) && sqliteErr.Code() == sqlite3.SQLITE_CONSTRAINT_UNIQUE
 }
 
-// addCategoryHandler saves a submitted category and redirects home, or
-// redisplays the form with errors if the input is invalid.
 func addCategoryHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
@@ -335,8 +345,6 @@ func addCategoryHandler(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
-// addExpenseItemHandler saves a submitted expense item and redirects home, or
-// redisplays the form with errors if the input is invalid.
 func addExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
@@ -366,8 +374,62 @@ func addExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
-// openDB opens the SQLite database at path, creating the file and tables if
-// they do not exist, and returns the connection.
+// deleteExpenseItemHandler deletes the expense item whose ID is submitted in r
+// and redirects home through w. A non-numeric ID is answered with status 400.
+func deleteExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return
+	}
+	if !parsePostForm(w, r) {
+		return
+	}
+
+	id, err := strconv.Atoi(r.PostFormValue("id"))
+	if err != nil {
+		http.Error(w, "Invalid expense item", http.StatusBadRequest)
+		return
+	}
+
+	// A missing row is not an error: a double click or stale tab already got its wish.
+	if _, err := db.Exec("DELETE FROM expense_items WHERE id = ?", id); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+// setBudgetHandler saves the submitted amount from r as the current month's
+// budget, replacing any earlier one, and redirects home through w. Invalid
+// input redisplays the form with errors instead.
+func setBudgetHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return
+	}
+	if !parsePostForm(w, r) {
+		return
+	}
+
+	form := BudgetForm{Amount: strings.TrimSpace(r.PostFormValue("amount")), Errors: FormErrors{}}
+	if msg := validateAmount(form.Amount); msg != "" {
+		form.Errors["amount"] = msg
+		renderHome(w, http.StatusUnprocessableEntity, HomePage{BudgetForm: form})
+		return
+	}
+
+	_, err := db.Exec(`INSERT INTO monthly_budget (month, amount) VALUES (?, ?)
+		ON CONFLICT (month) DO UPDATE SET amount = excluded.amount`,
+		currentMonth(), form.Amount)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
 func openDB(path string) (*sql.DB, error) {
 	conn, err := sql.Open("sqlite", path)
 	if err != nil {
@@ -389,6 +451,11 @@ func openDB(path string) (*sql.DB, error) {
 		amount DECIMAL(10, 2) NOT NULL,
 		category_id INTEGER,
 		FOREIGN KEY (category_id) REFERENCES categories(id)
+	);
+	CREATE TABLE IF NOT EXISTS monthly_budget (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		month TEXT UNIQUE NOT NULL,
+		amount DECIMAL(10, 2) NOT NULL
 	);`); err != nil {
 		conn.Close()
 		return nil, err
@@ -396,7 +463,6 @@ func openDB(path string) (*sql.DB, error) {
 	return conn, nil
 }
 
-// main opens the database and starts the web server.
 func main() {
 	var err error
 	db, err = openDB("notes.db")
@@ -408,6 +474,8 @@ func main() {
 	http.HandleFunc("/", homeHandler)
 	http.HandleFunc("/add-category", addCategoryHandler)
 	http.HandleFunc("/add-expense-item", addExpenseItemHandler)
+	http.HandleFunc("/delete-expense-item", deleteExpenseItemHandler)
+	http.HandleFunc("/set-budget", setBudgetHandler)
 	log.Println("Server running on http://localhost:8080")
 	log.Fatal(http.ListenAndServe(":8080", nil))
 }

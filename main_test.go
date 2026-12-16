@@ -166,3 +166,125 @@ func TestOversizedFormIsRejected(t *testing.T) {
 		t.Errorf("got status %d, want %d", w.Code, http.StatusRequestEntityTooLarge)
 	}
 }
+
+// getHome returns the rendered home page.
+func getHome() string {
+	w := httptest.NewRecorder()
+	homeHandler(w, httptest.NewRequest(http.MethodGet, "/", nil))
+	return w.Body.String()
+}
+
+// TestSetBudget checks saving twice keeps one row, for the current month.
+func TestSetBudget(t *testing.T) {
+	setupDB(t)
+	for _, amount := range []string{"100", "250.50"} {
+		if w := post(setBudgetHandler, url.Values{"amount": {amount}}); w.Code != http.StatusSeeOther {
+			t.Fatalf("got status %d, want %d", w.Code, http.StatusSeeOther)
+		}
+	}
+	var month string
+	var amount float64
+	if err := db.QueryRow("SELECT month, amount FROM monthly_budget").Scan(&month, &amount); err != nil {
+		t.Fatal(err)
+	}
+	if want := time.Now().Format("2006-01"); month != want || amount != 250.50 {
+		t.Errorf("got %s %.2f, want %s 250.50", month, amount, want)
+	}
+	if n := countRows(t, "monthly_budget"); n != 1 {
+		t.Errorf("got %d budgets, want 1", n)
+	}
+}
+
+// TestInvalidBudgetIsRejected checks bad input is redisplayed and the saved budget kept.
+func TestInvalidBudgetIsRejected(t *testing.T) {
+	setupDB(t)
+	post(setBudgetHandler, url.Values{"amount": {"100"}})
+	w := post(setBudgetHandler, url.Values{"amount": {"-5"}})
+	if w.Code != http.StatusUnprocessableEntity {
+		t.Errorf("got status %d, want %d", w.Code, http.StatusUnprocessableEntity)
+	}
+	for _, want := range []string{`value="-5"`, `<small id="budget-amount-error">`, "of $100.00 budget"} {
+		if !strings.Contains(w.Body.String(), want) {
+			t.Errorf("page is missing %s", want)
+		}
+	}
+}
+
+// TestBudgetSummary checks the remaining and overspent amounts on the home page.
+func TestBudgetSummary(t *testing.T) {
+	for name, tc := range map[string]struct {
+		budget, want string
+	}{
+		"under":         {"1", "$0.70 remaining"},
+		"exactly spent": {"0.3", "$0.00 remaining"},
+		"over":          {"0.2", "$0.10 over budget"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			setupDB(t)
+			for _, amount := range []string{"0.1", "0.2"} {
+				post(addExpenseItemHandler, url.Values{
+					"name": {"Gum"}, "timestamp": {time.Now().Format("2006-01-02T15:04")}, "amount": {amount}, "category_id": {"1"},
+				})
+			}
+			post(setBudgetHandler, url.Values{"amount": {tc.budget}})
+			if !strings.Contains(getHome(), tc.want) {
+				t.Errorf("page is missing %q", tc.want)
+			}
+		})
+	}
+}
+
+// TestOtherMonthsBudgetIsIgnored checks a budget applies only to its own month.
+func TestOtherMonthsBudgetIsIgnored(t *testing.T) {
+	setupDB(t)
+	if _, err := db.Exec("INSERT INTO monthly_budget (month, amount) VALUES ('2000-01', 777)"); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(getHome(), "777") {
+		t.Error("page shows another month's budget")
+	}
+}
+
+// TestDeleteExpenseItem checks only the requested item is deleted.
+func TestDeleteExpenseItem(t *testing.T) {
+	for name, tc := range map[string]struct {
+		id         string
+		wantStatus int
+		wantRows   int
+	}{
+		"existing":     {"1", http.StatusSeeOther, 1},
+		"already gone": {"999", http.StatusSeeOther, 2},
+		"missing ID":   {"", http.StatusBadRequest, 2},
+		"non-numeric":  {"1 OR 1=1", http.StatusBadRequest, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			setupDB(t)
+			for _, item := range []string{"Lunch", "Dinner"} {
+				post(addExpenseItemHandler, url.Values{
+					"name": {item}, "timestamp": {time.Now().Format("2006-01-02T15:04")}, "amount": {"5"}, "category_id": {"1"},
+				})
+			}
+			if w := post(deleteExpenseItemHandler, url.Values{"id": {tc.id}}); w.Code != tc.wantStatus {
+				t.Errorf("got status %d, want %d", w.Code, tc.wantStatus)
+			}
+			if n := countRows(t, "expense_items"); n != tc.wantRows {
+				t.Errorf("got %d expense items, want %d", n, tc.wantRows)
+			}
+			if home := getHome(); !strings.Contains(home, "Dinner") || strings.Contains(home, "Lunch") != (tc.wantRows == 2) {
+				t.Error("home page does not match the remaining items")
+			}
+		})
+	}
+}
+
+// TestDeleteIgnoresGet checks that following a link cannot delete an item.
+func TestDeleteIgnoresGet(t *testing.T) {
+	setupDB(t)
+	post(addExpenseItemHandler, url.Values{
+		"name": {"Lunch"}, "timestamp": {"2026-11-28T12:48"}, "amount": {"5"}, "category_id": {"1"},
+	})
+	deleteExpenseItemHandler(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/delete-expense-item?id=1", nil))
+	if n := countRows(t, "expense_items"); n != 1 {
+		t.Errorf("got %d expense items, want 1", n)
+	}
+}

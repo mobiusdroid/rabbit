@@ -45,6 +45,9 @@
             th.amount {
                 width: 8rem;
             }
+            th.delete {
+                width: 7rem;
+            }
         }
         /* Three columns are too cramped on phones, so each row becomes a two-line list item.
            The markup carries explicit table roles because changing display drops the implicit ones. */
@@ -85,10 +88,24 @@
             }
             td.date {
                 grid-row: 2;
-                grid-column: 1 / -1;
+                grid-column: 1;
+                align-self: center;
                 color: var(--pico-muted-color);
                 font-size: 0.875rem;
             }
+            td.delete {
+                grid-row: 2;
+                grid-column: 2;
+            }
+        }
+        .delete {
+            text-align: right;
+        }
+        .delete button {
+            width: auto;
+            margin: 0;
+            padding: 0.2rem 0.6rem;
+            font-size: 0.875rem;
         }
         .amount {
             text-align: right;
@@ -166,6 +183,18 @@
         {{end}}
 
         <section>
+            <h2>Monthly Budget</h2>
+            <form action="/set-budget" method="POST">
+                <label>
+                    Budget for this month
+                    <input type="number" name="amount" placeholder="0.00" step="0.01" min="0" required max="99999999.99" value="{{.BudgetForm.Amount}}" {{with .BudgetForm.Errors.amount}}aria-invalid="true" aria-describedby="budget-amount-error"{{end}}>
+                    {{with .BudgetForm.Errors.amount}}<small id="budget-amount-error">{{.}}</small>{{end}}
+                </label>
+                <button type="submit">Save</button>
+            </form>
+        </section>
+
+        <section>
             <h2>Categories and Expenses</h2>
             {{range .Categories}}
             <article>
@@ -181,6 +210,7 @@
                                 <th role="columnheader" scope="col" class="date">Date</th>
                                 <th role="columnheader" scope="col">Expense</th>
                                 <th role="columnheader" scope="col" class="amount">Amount</th>
+                                <th role="columnheader" scope="col" class="delete">Delete</th>
                             </tr>
                         </thead>
                         <tbody role="rowgroup">
@@ -189,6 +219,12 @@
                                 <td role="cell" class="date">{{prettyDate .Timestamp}}</td>
                                 <td role="cell" class="expense">{{.Name}}{{if .Description}}<br><small>{{.Description}}</small>{{end}}</td>
                                 <td role="cell" class="amount">${{printf "%.2f" .Amount}}</td>
+                                <td role="cell" class="delete">
+                                    <form action="/delete-expense-item" method="POST" data-name="{{.Name}}" onsubmit="return confirm('Delete &quot;' + this.dataset.name + '&quot;? This cannot be undone.')">
+                                        <input type="hidden" name="id" value="{{.ID}}">
+                                        <button type="submit" class="outline secondary" aria-label="Delete {{.Name}}">Delete</button>
+                                    </form>
+                                </td>
                             </tr>
                             {{end}}
                         </tbody>
@@ -196,6 +232,7 @@
                             <tr role="row">
                                 <th role="rowheader" scope="row" colspan="2">Total</th>
                                 <td role="cell" class="amount"><strong>${{printf "%.2f" .Total}}</strong></td>
+                                <td role="cell" class="delete"></td>
                             </tr>
                         </tfoot>
                     </table>
@@ -211,7 +248,10 @@
 
         <section>
             <h2>Total Expenses This Month</h2>
-            <p><strong>${{printf "%.2f" .MonthTotal}}</strong></p>
+            <p>
+                <strong>${{printf "%.2f" .MonthTotal}}</strong>{{if .Budget.Valid}} of ${{printf "%.2f" .Budget.Float64}} budget<br>
+                {{if lt .Remaining 0.0}}<strong>${{printf "%.2f" (abs .Remaining)}} over budget</strong>{{else}}${{printf "%.2f" .Remaining}} remaining{{end}}{{end}}
+            </p>
         </section>
     </main>
 </body>
