@@ -68,7 +68,9 @@ type CategoryForm struct {
 
 // ExpenseForm holds a submitted expense item and any validation errors.
 // Timestamp and Amount stay as text so rejected input can be shown again.
+// ID is the item being edited, or 0 when adding a new one.
 type ExpenseForm struct {
+	ID          int
 	Name        string
 	Description string
 	Timestamp   string
@@ -85,6 +87,7 @@ type BudgetForm struct {
 
 // HomePage is the data rendered by templates/index.html. Budget is invalid when
 // none is set for the current month, and Remaining is negative when overspent.
+// EditForm replaces the table row of the item it edits, if its ID is set.
 type HomePage struct {
 	Categories   []Category
 	MonthTotal   float64
@@ -93,6 +96,7 @@ type HomePage struct {
 	BudgetForm   BudgetForm
 	CategoryForm CategoryForm
 	ExpenseForm  ExpenseForm
+	EditForm     ExpenseForm
 }
 
 // formatTime converts ts, an RFC 3339 timestamp, to a readable date. It returns
@@ -413,6 +417,74 @@ func addExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
+// loadExpenseForm returns a form filled in with the saved expense item id. The
+// error is sql.ErrNoRows if there is no such item, or any other query failure.
+func loadExpenseForm(id int) (ExpenseForm, error) {
+	form := ExpenseForm{ID: id}
+	var amount float64
+	err := db.QueryRow(`SELECT name, COALESCE(description, ''), timestamp, amount, COALESCE(category_id, 0)
+		FROM expense_items WHERE id = ?`, id).
+		Scan(&form.Name, &form.Description, &form.Timestamp, &amount, &form.CategoryID)
+	if err != nil {
+		return form, err
+	}
+
+	// The driver returns RFC 3339, which datetime-local inputs show as blank.
+	if t, err := time.Parse(time.RFC3339, form.Timestamp); err == nil {
+		form.Timestamp = t.Format("2006-01-02T15:04")
+	}
+	form.Amount = fmt.Sprintf("%.2f", amount)
+	return form, nil
+}
+
+// editExpenseItemHandler edits the expense item whose ID is given in r. A GET
+// writes the home page to w with the item's row as a form, and a POST saves the
+// submitted changes and redirects home. Invalid input redisplays the form with
+// errors, a non-numeric ID gets status 400, and an unknown one 404.
+func editExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
+	if !parsePostForm(w, r) {
+		return
+	}
+	id, err := strconv.Atoi(r.FormValue("id"))
+	if err != nil {
+		http.Error(w, "Invalid expense item", http.StatusBadRequest)
+		return
+	}
+
+	saved, err := loadExpenseForm(id)
+	if errors.Is(err, sql.ErrNoRows) {
+		http.Error(w, "Expense item not found", http.StatusNotFound)
+		return
+	} else if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if r.Method != http.MethodPost {
+		renderHome(w, http.StatusOK, HomePage{EditForm: saved})
+		return
+	}
+
+	form, err := newExpenseForm(r)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	form.ID = id
+	if len(form.Errors) > 0 {
+		renderHome(w, http.StatusUnprocessableEntity, HomePage{EditForm: form})
+		return
+	}
+
+	_, err = db.Exec("UPDATE expense_items SET name = ?, description = ?, timestamp = ?, amount = ?, category_id = ? WHERE id = ?",
+		form.Name, form.Description, form.Timestamp, form.Amount, form.CategoryID, id)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
 // deleteExpenseItemHandler deletes the expense item whose ID is submitted in r
 // and redirects home through w. A non-numeric ID is answered with status 400.
 func deleteExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
@@ -516,6 +588,7 @@ func main() {
 	http.HandleFunc("/", homeHandler)
 	http.HandleFunc("/add-category", addCategoryHandler)
 	http.HandleFunc("/add-expense-item", addExpenseItemHandler)
+	http.HandleFunc("/edit-expense-item", editExpenseItemHandler)
 	http.HandleFunc("/delete-expense-item", deleteExpenseItemHandler)
 	http.HandleFunc("/set-budget", setBudgetHandler)
 	log.Println("Server running on http://localhost:8080")

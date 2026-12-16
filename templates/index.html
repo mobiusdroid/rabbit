@@ -40,13 +40,13 @@
                 table-layout: fixed;
             }
             th.date {
-                width: 14rem;
+                width: 15.5rem;
             }
             th.amount {
                 width: 8rem;
             }
-            th.delete {
-                width: 7rem;
+            th.actions {
+                width: 10rem;
             }
         }
         /* Three columns are too cramped on phones, so each row becomes a two-line list item.
@@ -93,15 +93,20 @@
                 color: var(--pico-muted-color);
                 font-size: 0.875rem;
             }
-            td.delete {
+            td.actions {
                 grid-row: 2;
                 grid-column: 2;
             }
         }
-        .delete {
+        .actions {
             text-align: right;
+            white-space: nowrap;
         }
-        .delete button {
+        .actions form {
+            display: inline-block;
+            margin: 0;
+        }
+        .actions button, .actions a {
             width: auto;
             margin: 0;
             padding: 0.2rem 0.6rem;
@@ -110,6 +115,31 @@
         .amount {
             text-align: right;
             white-space: nowrap;
+        }
+        .editing td {
+            vertical-align: top;
+        }
+        .editing td :is(input, select) {
+            margin: 0 0 0.3rem;
+            padding: 0.2rem 0.4rem;
+            font-size: 0.875rem;
+            height: 2.2rem;
+        }
+        .editing td.amount {
+            white-space: normal;
+        }
+        .editing small {
+            margin: 0 0 0.3rem;
+        }
+        @media (max-width: 575.98px) {
+            tbody tr.editing, .editing td {
+                display: block;
+            }
+            /* iOS zooms the page when focusing inputs under 16px. */
+            .editing td :is(input, select) {
+                font-size: 1rem;
+                height: 2.6rem;
+            }
         }
         article {
             box-shadow: none;
@@ -194,7 +224,7 @@
             </form>
         </section>
 
-        <section>
+        <section id="expenses">
             <h2>Categories and Expenses</h2>
             {{range .Categories}}
             <article>
@@ -210,16 +240,48 @@
                                 <th role="columnheader" scope="col" class="date">Date</th>
                                 <th role="columnheader" scope="col">Expense</th>
                                 <th role="columnheader" scope="col" class="amount">Amount</th>
-                                <th role="columnheader" scope="col" class="delete">Delete</th>
+                                <th role="columnheader" scope="col" class="actions">Actions</th>
                             </tr>
                         </thead>
                         <tbody role="rowgroup">
                             {{range .Items}}
-                            <tr role="row">
+                            {{if eq .ID $.EditForm.ID}}
+                            <tr role="row" class="editing" id="expense-{{.ID}}">
+                                <td role="cell" class="date">
+                                    <input form="edit-form" name="timestamp" type="datetime-local" aria-label="Date" required min="2000-01-01T00:00" max="2099-12-31T23:59" value="{{$.EditForm.Timestamp}}" {{with $.EditForm.Errors.timestamp}}aria-invalid="true" aria-describedby="edit-timestamp-error"{{end}}>
+                                    {{with $.EditForm.Errors.timestamp}}<small id="edit-timestamp-error">{{.}}</small>{{end}}
+                                </td>
+                                <td role="cell" class="expense">
+                                    <input form="edit-form" name="name" type="text" aria-label="Name" placeholder="Expense item name..." required maxlength="100" autofocus value="{{$.EditForm.Name}}" {{with $.EditForm.Errors.name}}aria-invalid="true" aria-describedby="edit-name-error"{{end}}>
+                                    {{with $.EditForm.Errors.name}}<small id="edit-name-error">{{.}}</small>{{end}}
+                                    <input form="edit-form" name="description" type="text" aria-label="Description" placeholder="Expense item description..." maxlength="500" value="{{$.EditForm.Description}}" {{with $.EditForm.Errors.description}}aria-invalid="true" aria-describedby="edit-description-error"{{end}}>
+                                    {{with $.EditForm.Errors.description}}<small id="edit-description-error">{{.}}</small>{{end}}
+                                    <select form="edit-form" name="category_id" aria-label="Category" required {{with $.EditForm.Errors.category_id}}aria-invalid="true" aria-describedby="edit-category_id-error"{{end}}>
+                                        {{range $.Categories}}
+                                        <option value="{{.ID}}"{{if eq .ID $.EditForm.CategoryID}} selected{{end}}>{{.Name}}</option>
+                                        {{end}}
+                                    </select>
+                                    {{with $.EditForm.Errors.category_id}}<small id="edit-category_id-error">{{.}}</small>{{end}}
+                                </td>
+                                <td role="cell" class="amount">
+                                    <input form="edit-form" name="amount" type="number" aria-label="Amount" placeholder="0.00" step="0.01" min="0" required max="99999999.99" value="{{$.EditForm.Amount}}" {{with $.EditForm.Errors.amount}}aria-invalid="true" aria-describedby="edit-amount-error"{{end}}>
+                                    {{with $.EditForm.Errors.amount}}<small id="edit-amount-error">{{.}}</small>{{end}}
+                                </td>
+                                <td role="cell" class="actions">
+                                    <form id="edit-form" action="/edit-expense-item#expense-{{.ID}}" method="POST">
+                                        <input type="hidden" name="id" value="{{.ID}}">
+                                        <button type="submit">Update</button>
+                                    </form>
+                                    <a href="/#expense-{{.ID}}" role="button" class="outline secondary" data-in-place>Cancel</a>
+                                </td>
+                            </tr>
+                            {{else}}
+                            <tr role="row" id="expense-{{.ID}}">
                                 <td role="cell" class="date">{{prettyDate .Timestamp}}</td>
                                 <td role="cell" class="expense">{{.Name}}{{if .Description}}<br><small>{{.Description}}</small>{{end}}</td>
                                 <td role="cell" class="amount">${{printf "%.2f" .Amount}}</td>
-                                <td role="cell" class="delete">
+                                <td role="cell" class="actions">
+                                    <a href="/edit-expense-item?id={{.ID}}#expense-{{.ID}}" role="button" class="outline secondary" data-in-place aria-label="Edit {{.Name}}">Edit</a>
                                     <form action="/delete-expense-item" method="POST" data-name="{{.Name}}" onsubmit="return confirm('Delete &quot;' + this.dataset.name + '&quot;? This cannot be undone.')">
                                         <input type="hidden" name="id" value="{{.ID}}">
                                         <button type="submit" class="outline secondary" aria-label="Delete {{.Name}}">Delete</button>
@@ -227,12 +289,13 @@
                                 </td>
                             </tr>
                             {{end}}
+                            {{end}}
                         </tbody>
                         <tfoot role="rowgroup">
                             <tr role="row">
                                 <th role="rowheader" scope="row" colspan="2">Total</th>
                                 <td role="cell" class="amount"><strong>${{printf "%.2f" .Total}}</strong></td>
-                                <td role="cell" class="delete"></td>
+                                <td role="cell" class="actions"></td>
                             </tr>
                         </tfoot>
                     </table>
@@ -246,7 +309,7 @@
             {{end}}
         </section>
 
-        <section>
+        <section id="month-total">
             <h2>Total Expenses This Month</h2>
             <p>
                 <strong>${{printf "%.2f" .MonthTotal}}</strong>{{if .Budget.Valid}} of ${{printf "%.2f" .Budget.Float64}} budget<br>
@@ -254,5 +317,47 @@
             </p>
         </section>
     </main>
+    <script type="module">
+        // Without this script the same links and form still work, but each step reloads
+        // the page, losing the scroll position and anything typed in the other forms.
+        async function updateInPlace(url, options, fallback) {
+            let page;
+            try {
+                const response = await fetch(url, options);
+                page = new DOMParser().parseFromString(await response.text(), "text/html");
+            } catch {
+                return fallback();
+            }
+            if (!page.getElementById("expenses")) {
+                return fallback();
+            }
+            for (const id of ["expenses", "month-total"]) {
+                document.getElementById(id).replaceWith(page.getElementById(id));
+            }
+            const row = document.querySelector(new URL(url, location.href).hash);
+            const target = row?.querySelector("[aria-invalid]") ?? row?.querySelector("[name=name]") ?? row?.querySelector("a");
+            target?.focus();
+        }
+
+        document.addEventListener("click", (event) => {
+            const link = event.target.closest("a[data-in-place]");
+            if (!link || event.ctrlKey || event.metaKey || event.shiftKey) {
+                return;
+            }
+            event.preventDefault();
+            updateInPlace(link.href, {}, () => location.assign(link.href));
+        });
+
+        document.addEventListener("submit", (event) => {
+            const form = event.target;
+            // Not form.id: the hidden field named "id" shadows that property.
+            if (!form.matches("#edit-form")) {
+                return;
+            }
+            event.preventDefault();
+            const body = new URLSearchParams(new FormData(form));
+            updateInPlace(form.action, { method: "POST", body }, () => form.submit());
+        });
+    </script>
 </body>
 </html>

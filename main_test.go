@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -286,5 +287,88 @@ func TestDeleteIgnoresGet(t *testing.T) {
 	deleteExpenseItemHandler(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/delete-expense-item?id=1", nil))
 	if n := countRows(t, "expense_items"); n != 1 {
 		t.Errorf("got %d expense items, want 1", n)
+	}
+}
+
+// TestEditFormIsFilledIn checks the edit page shows the saved values.
+func TestEditFormIsFilledIn(t *testing.T) {
+	setupDB(t)
+	timestamp := time.Now().Format("2006-01-02T15:04")
+	post(addExpenseItemHandler, url.Values{
+		"name": {"Lunch"}, "description": {"Soup"}, "timestamp": {timestamp}, "amount": {"5.5"}, "category_id": {"1"},
+	})
+	for id, wantStatus := range map[string]int{"1": http.StatusOK, "999": http.StatusNotFound, "x": http.StatusBadRequest} {
+		w := httptest.NewRecorder()
+		editExpenseItemHandler(w, httptest.NewRequest(http.MethodGet, "/edit-expense-item?id="+id, nil))
+		if w.Code != wantStatus {
+			t.Errorf("id %s: got status %d, want %d", id, w.Code, wantStatus)
+		}
+		if wantStatus != http.StatusOK {
+			continue
+		}
+		for _, want := range []string{
+			`class="editing" id="expense-1"`, `action="/edit-expense-item#expense-1"`, `name="id" value="1"`, `value="Lunch"`,
+			`value="Soup"`, `value="` + timestamp + `"`, `value="5.50"`, `<option value="1" selected>`,
+		} {
+			if !strings.Contains(w.Body.String(), want) {
+				t.Errorf("page is missing %s", want)
+			}
+		}
+	}
+	if home := getHome(); strings.Contains(home, `class="editing"`) {
+		t.Error("home page shows a row being edited")
+	}
+}
+
+// TestEditExpenseItem checks edits change only the requested item, and only if valid.
+func TestEditExpenseItem(t *testing.T) {
+	for name, tc := range map[string]struct {
+		id, amount string
+		wantStatus int
+	}{
+		"valid":          {"1", "9.99", http.StatusSeeOther},
+		"invalid amount": {"1", "-1", http.StatusUnprocessableEntity},
+		"unknown ID":     {"999", "9.99", http.StatusNotFound},
+		"non-numeric ID": {"x", "9.99", http.StatusBadRequest},
+	} {
+		t.Run(name, func(t *testing.T) {
+			setupDB(t)
+			timestamp := time.Now().Format("2006-01-02T15:04")
+			if _, err := db.Exec("INSERT INTO categories (name) VALUES ('Travel')"); err != nil {
+				t.Fatal(err)
+			}
+			for range 2 {
+				post(addExpenseItemHandler, url.Values{
+					"name": {"Lunch"}, "timestamp": {timestamp}, "amount": {"5"}, "category_id": {"1"},
+				})
+			}
+			w := post(editExpenseItemHandler, url.Values{
+				"id": {tc.id}, "name": {"Train"}, "description": {"Return"}, "timestamp": {"2026-11-29T08:00"},
+				"amount": {tc.amount}, "category_id": {"2"},
+			})
+			if w.Code != tc.wantStatus {
+				t.Errorf("got status %d, want %d", w.Code, tc.wantStatus)
+			}
+			if tc.wantStatus == http.StatusUnprocessableEntity {
+				for _, want := range []string{`class="editing" id="expense-1"`, `<small id="edit-amount-error">`, `value="-1"`} {
+					if !strings.Contains(w.Body.String(), want) {
+						t.Errorf("page is missing %s", want)
+					}
+				}
+			}
+			original := ExpenseForm{ID: 1, Name: "Lunch", Timestamp: timestamp, Amount: "5.00", CategoryID: 1}
+			want := original
+			if tc.wantStatus == http.StatusSeeOther {
+				want = ExpenseForm{ID: 1, Name: "Train", Description: "Return", Timestamp: "2026-11-29T08:00", Amount: "9.99", CategoryID: 2}
+			}
+			other := original
+			other.ID = 2
+			for _, want := range []ExpenseForm{want, other} {
+				got, err := loadExpenseForm(want.ID)
+				if err != nil || !reflect.DeepEqual(got, want) {
+					t.Errorf("got %+v, %v, want %+v", got, err, want)
+				}
+			}
+		})
 	}
 }
