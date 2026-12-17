@@ -47,11 +47,13 @@ flowchart TD
     addCategoryHandler & editCategoryHandler & addExpenseItemHandler & editExpenseItemHandler & setBudgetHandler -- "invalid input (422)" --> renderHome
     renderHome --> loadCategoriesWithItems["loadCategoriesWithItems()"]
     renderHome --> loadBudget["loadBudget()"]
-    renderHome & setBudgetHandler --> currentMonth["currentMonth()"]
-    renderHome --> currentMonthWord["currentMonthWord()"]
+    homeHandler & addCategoryHandler & editCategoryHandler & addExpenseItemHandler & editExpenseItemHandler & setBudgetHandler --> selectMonth["selectMonth()"]
+    addCategoryHandler & editCategoryHandler & deleteCategoryHandler & addExpenseItemHandler & editExpenseItemHandler & deleteExpenseItemHandler & setBudgetHandler --> homeURL["homeURL()"]
+    homeURL --> selectMonth
     renderHome --> loadHistory["loadHistory()"]
     renderHome --> newHistoryChart["newHistoryChart()"]
-    renderHome --> monthSlots["monthSlots()"]
+    renderHome & validateTimestamp --> dateRange["dateRange()"]
+    renderHome & selectMonth & dateRange --> monthSlots["monthSlots()"]
     renderHome --> loadCategoryTrends["loadCategoryTrends()"]
     renderHome --> limitTrends["limitTrends()"]
     renderHome --> newTrendChart["newTrendChart()"]
@@ -73,6 +75,16 @@ flowchart TD
     test["templates/test.html (unused)"]
 ```
 
+## Choosing a month
+
+The page shows one month, given as `month=YYYY-MM` in the address, and the dropdown offers
+the same 12 months as the charts. Every form and link carries the month along so that saving
+something returns to it. The exception is adding an expense, which goes to the month the
+expense is dated in. A missing or unknown month means the current one, except when setting a
+budget, where an unknown month is refused so that it cannot overwrite the wrong budget.
+Expenses can only be dated within the same 12 months, through the end of the current one, so
+none can be saved where the page cannot show it.
+
 ## Default category
 
 `openDB()` makes sure there is always one category whose `slug` is `uncategorized`. It
@@ -83,8 +95,8 @@ transaction, so no expense is lost and the monthly totals and balances do not ch
 ## Monthly budget
 
 `monthly_budget` holds one overall budget per month, keyed by `month` as `YYYY-MM` text in
-the server's local time. The server always uses the current month, so saving again
-replaces that month's amount. A new month has no row until a budget is saved or an expense
+the server's local time. A budget is saved for the month being viewed and replaces that
+month's earlier amount. A new month has no row until a budget is saved or an expense
 is dated in it. If the expense comes first, the row gets an `amount` of 0, so all of that
 month's spending counts as a deficit until a budget is set.
 

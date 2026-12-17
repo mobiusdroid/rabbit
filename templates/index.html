@@ -369,9 +369,24 @@
     <main class="container">
         <h1>Expense Tracker</h1>
 
+        <form id="month-form" action="/" method="GET">
+            <label>
+                Month:
+                {{/* autocomplete="off" stops browsers restoring an earlier choice that the page no longer shows. */}}
+                <select name="month" autocomplete="off" onchange="this.form.submit()">
+                    {{range $i, $slot := .Months}}
+                    <option value="{{.Start.Format "2006-01"}}"{{if .Start.Equal $.Month}} selected{{end}}>{{.Start.Format "January 2006"}}{{if eq $i 0}} (current){{end}}</option>
+                    {{end}}
+                </select>
+            </label>
+            <noscript><button type="submit">Show</button></noscript>
+        </form>
+
         <section>
             <h2>Add Category</h2>
+            <p>Applies to all months: current, previous, and future.</p>
             <form action="/add-category" method="POST">
+                {{template "month-field" $.Month}}
                 <div class="grid">
                     <label>
                         Name
@@ -391,8 +406,9 @@
         <section>
             <h2>Monthly Budget</h2>
             <form action="/set-budget" method="POST">
+                {{template "month-field" $.Month}}
                 <label>
-                    Budget for {{.CurrentMonth}}
+                    Budget for {{.Month.Format "January 2006"}}
                     <input type="number" name="amount" placeholder="0.00" step="0.01" min="0" required max="99999999.99" value="{{.BudgetForm.Amount}}" {{with .BudgetForm.Errors.amount}}aria-invalid="true" aria-describedby="budget-amount-error"{{end}}>
                     {{with .BudgetForm.Errors.amount}}<small id="budget-amount-error">{{.}}</small>{{end}}
                 </label>
@@ -402,7 +418,9 @@
 
         <section>
             <h2>Add Expense Item</h2>
+            <p>Add an expense item for {{.Month.Format "January 2006"}}</p>
             <form action="/add-expense-item" method="POST">
+                {{template "month-field" $.Month}}
                 <div class="grid">
                     <label>
                         Name
@@ -427,7 +445,7 @@
                     </label>
                     <label>
                         Date
-                        <input type="datetime-local" name="timestamp" required min="2000-01-01T00:00" max="2099-12-31T23:59" value="{{.ExpenseForm.Timestamp}}" {{with .ExpenseForm.Errors.timestamp}}aria-invalid="true" aria-describedby="expense-timestamp-error"{{end}}>
+                        <input type="datetime-local" name="timestamp" required min="{{$.MinDate}}" max="{{$.MaxDate}}" value="{{.ExpenseForm.Timestamp}}" {{with .ExpenseForm.Errors.timestamp}}aria-invalid="true" aria-describedby="expense-timestamp-error"{{end}}>
                         {{with .ExpenseForm.Errors.timestamp}}<small id="expense-timestamp-error">{{.}}</small>{{end}}
                     </label>
                     <label>
@@ -441,12 +459,13 @@
         </section>
 
         <section id="expenses">
-            <h2>Categories and Expenses</h2>
+            <h2>Categories and Expenses for {{.Month.Format "January 2006"}}</h2>
             {{range .Categories}}
             <article id="category-{{.ID}}">
                 {{if eq .ID $.CategoryEditForm.ID}}
                 <header>
                     <form id="edit-category-form" class="category-header" action="/edit-category#category-{{.ID}}" method="POST">
+                        {{template "month-field" $.Month}}
                         <input type="hidden" name="id" value="{{.ID}}">
                         <div>
                             <input name="name" type="text" aria-label="Category name" placeholder="Category name..." required maxlength="100" autofocus value="{{$.CategoryEditForm.Name}}" {{with $.CategoryEditForm.Errors.name}}aria-invalid="true" aria-describedby="edit-category-name-error"{{end}}>
@@ -458,7 +477,7 @@
                         </div>
                         <div class="actions">
                             <button type="submit">Update</button>
-                            <a href="/#category-{{.ID}}" role="button" class="outline secondary" data-in-place>Cancel</a>
+                            <a href="/?month={{$.Month.Format "2006-01"}}#category-{{.ID}}" role="button" class="outline secondary" data-in-place>Cancel</a>
                         </div>
                     </form>
                 </header>
@@ -469,9 +488,10 @@
                         {{if .Description}}<br><small>{{.Description}}</small>{{end}}
                     </div>
                     <div class="actions">
-                        <a href="/edit-category?id={{.ID}}#category-{{.ID}}" role="button" class="outline secondary" data-in-place aria-label="Edit category {{.Name}}">Edit</a>
+                        <a href="/edit-category?id={{.ID}}&amp;month={{$.Month.Format "2006-01"}}#category-{{.ID}}" role="button" class="outline secondary" data-in-place aria-label="Edit category {{.Name}}">Edit</a>
                         {{if not .IsDefault}}
                         <form action="/delete-category" method="POST" data-confirm="{{if .ItemCount}}Move {{.ItemCount}} expense{{if ne .ItemCount 1}}s{{end}} from all months to &quot;{{$.DefaultCategory}}&quot; and delete{{else}}Delete{{end}} &quot;{{.Name}}&quot;? This cannot be undone." onsubmit="return confirm(this.dataset.confirm)">
+                            {{template "month-field" $.Month}}
                             <input type="hidden" name="id" value="{{.ID}}">
                             <button type="submit" class="outline secondary" aria-label="Delete category {{.Name}}">Delete</button>
                         </form>
@@ -495,7 +515,7 @@
                             {{if eq .ID $.EditForm.ID}}
                             <tr role="row" class="editing" id="expense-{{.ID}}">
                                 <td role="cell" class="date">
-                                    <input form="edit-form" name="timestamp" type="datetime-local" aria-label="Date" required min="2000-01-01T00:00" max="2099-12-31T23:59" value="{{$.EditForm.Timestamp}}" {{with $.EditForm.Errors.timestamp}}aria-invalid="true" aria-describedby="edit-timestamp-error"{{end}}>
+                                    <input form="edit-form" name="timestamp" type="datetime-local" aria-label="Date" required min="{{$.MinDate}}" max="{{$.MaxDate}}" value="{{$.EditForm.Timestamp}}" {{with $.EditForm.Errors.timestamp}}aria-invalid="true" aria-describedby="edit-timestamp-error"{{end}}>
                                     {{with $.EditForm.Errors.timestamp}}<small id="edit-timestamp-error">{{.}}</small>{{end}}
                                 </td>
                                 <td role="cell" class="expense">
@@ -516,10 +536,11 @@
                                 </td>
                                 <td role="cell" class="actions">
                                     <form id="edit-form" action="/edit-expense-item#expense-{{.ID}}" method="POST">
+                                        {{template "month-field" $.Month}}
                                         <input type="hidden" name="id" value="{{.ID}}">
                                         <button type="submit">Update</button>
                                     </form>
-                                    <a href="/#expense-{{.ID}}" role="button" class="outline secondary" data-in-place>Cancel</a>
+                                    <a href="/?month={{$.Month.Format "2006-01"}}#expense-{{.ID}}" role="button" class="outline secondary" data-in-place>Cancel</a>
                                 </td>
                             </tr>
                             {{else}}
@@ -528,8 +549,9 @@
                                 <td role="cell" class="expense">{{.Name}}{{if .Description}}<br><small>{{.Description}}</small>{{end}}</td>
                                 <td role="cell" class="amount">${{printf "%.2f" .Amount}}</td>
                                 <td role="cell" class="actions">
-                                    <a href="/edit-expense-item?id={{.ID}}#expense-{{.ID}}" role="button" class="outline secondary" data-in-place aria-label="Edit {{.Name}}">Edit</a>
+                                    <a href="/edit-expense-item?id={{.ID}}&amp;month={{$.Month.Format "2006-01"}}#expense-{{.ID}}" role="button" class="outline secondary" data-in-place aria-label="Edit {{.Name}}">Edit</a>
                                     <form action="/delete-expense-item" method="POST" data-name="{{.Name}}" onsubmit="return confirm('Delete &quot;' + this.dataset.name + '&quot;? This cannot be undone.')">
+                                        {{template "month-field" $.Month}}
                                         <input type="hidden" name="id" value="{{.ID}}">
                                         <button type="submit" class="outline secondary" aria-label="Delete {{.Name}}">Delete</button>
                                     </form>
@@ -555,7 +577,7 @@
         </section>
 
         <section id="month-total">
-            <h2>Total Expenses for {{.CurrentMonth}}</h2>
+            <h2>Total Expenses for {{.Month.Format "January 2006"}}</h2>
             <p>
                 <strong>${{printf "%.2f" .MonthTotal}}</strong>{{if .Budget.Valid}} of ${{printf "%.2f" .Budget.Float64}} budget<br>
                 {{if lt .Remaining 0.0}}<strong>${{printf "%.2f" (abs .Remaining)}} over budget</strong>{{else}}${{printf "%.2f" .Remaining}} remaining{{end}}{{end}}
@@ -726,6 +748,9 @@
             target?.focus();
         }
 
+        // Going back can restore the page as it was left, with the next month already chosen.
+        window.addEventListener("pageshow", () => document.getElementById("month-form").reset());
+
         document.addEventListener("click", (event) => {
             const link = event.target.closest("a[data-in-place]");
             if (!link || event.ctrlKey || event.metaKey || event.shiftKey) {
@@ -748,6 +773,7 @@
     </script>
 </body>
 </html>
+{{define "month-field"}}<input type="hidden" name="month" value="{{.Format "2006-01"}}">{{end}}
 {{define "chart-axis"}}
 <svg class="axis" aria-hidden="true">
     {{range .}}<text x="85%" y="{{.Y}}" dy="4">{{.Label}}</text>{{end}}

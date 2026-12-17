@@ -1,6 +1,7 @@
 package main
 
 import (
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -37,6 +38,17 @@ func post(handler http.HandlerFunc, values url.Values) *httptest.ResponseRecorde
 	w := httptest.NewRecorder()
 	handler(w, r)
 	return w
+}
+
+// currentMonth returns the current local month as YYYY-MM.
+func currentMonth() string {
+	return time.Now().Format("2006-01")
+}
+
+// earlierMonth returns a month as YYYY-MM that is neither the current one nor the
+// oldest that can be viewed.
+func earlierMonth() string {
+	return monthSlots(time.Now())[8].Start.Format("2006-01")
 }
 
 // countRows returns the number of rows in table.
@@ -81,6 +93,8 @@ func TestAddCategory(t *testing.T) {
 
 // TestAddExpenseItem checks which expense items are saved and which are rejected.
 func TestAddExpenseItem(t *testing.T) {
+	earliest, latest := dateRange(time.Now())
+	const layout = "2006-01-02T15:04:05"
 	for name, tc := range map[string]struct {
 		field, value, wantError string
 	}{
@@ -88,7 +102,7 @@ func TestAddExpenseItem(t *testing.T) {
 		"zero amount":          {"amount", "0", ""},
 		"largest amount":       {"amount", "99999999.99", ""},
 		"no leading zero":      {"amount", ".5", ""},
-		"date with seconds":    {"timestamp", "2026-11-28T12:48:30", ""},
+		"date with seconds":    {"timestamp", earlierMonth() + "-28T12:48:30", ""},
 		"blank name":           {"name", " ", "This field is required."},
 		"long description":     {"description", strings.Repeat("a", 501), "Use 500 characters or fewer."},
 		"missing amount":       {"amount", "", "This field is required."},
@@ -99,14 +113,18 @@ func TestAddExpenseItem(t *testing.T) {
 		"amount too large":     {"amount", "100000000", "Enter an amount no greater than"},
 		"missing date":         {"timestamp", "", "This field is required."},
 		"impossible date":      {"timestamp", "2026-02-30T10:00", "Enter a valid date and time."},
-		"half-typed year":      {"timestamp", "0026-11-28T12:48", "Enter a year from 2000 to 2099."},
+		"first minute":         {"timestamp", earliest.Format(layout), ""},
+		"last second":          {"timestamp", latest.Format(layout), ""},
+		"too old":              {"timestamp", earliest.Add(-time.Second).Format(layout), "Enter a date from "},
+		"next month":           {"timestamp", latest.Add(time.Second).Format(layout), "Enter a date from "},
+		"half-typed year":      {"timestamp", "0026-11-28T12:48", "Enter a date from "},
 		"non-numeric category": {"category_id", "x", "Choose a category."},
 		"unknown category":     {"category_id", "999", "Choose an existing category."},
 	} {
 		t.Run(name, func(t *testing.T) {
 			setupDB(t)
 			values := url.Values{
-				"name": {"Lunch"}, "description": {""}, "timestamp": {"2026-11-28T12:48"},
+				"name": {"Lunch"}, "description": {""}, "timestamp": {earlierMonth() + "-28T12:48"},
 				"amount": {"14.50"}, "category_id": {"1"},
 			}
 			values.Set(tc.field, tc.value)
@@ -129,10 +147,10 @@ func TestAddExpenseItem(t *testing.T) {
 func TestRejectedInputIsRedisplayed(t *testing.T) {
 	setupDB(t)
 	body := post(addExpenseItemHandler, url.Values{
-		"name": {`"><script>`}, "timestamp": {"2026-11-28T12:48"}, "amount": {"-5"}, "category_id": {"1"},
+		"name": {`"><script>`}, "timestamp": {earlierMonth() + "-28T12:48"}, "amount": {"-5"}, "category_id": {"1"},
 	}).Body.String()
 	for _, want := range []string{
-		`value="2026-11-28T12:48"`, `value="-5"`, `<option value="1" selected>`,
+		`value="` + earlierMonth() + `-28T12:48"`, `value="-5"`, `<option value="1" selected>`,
 		`aria-describedby="expense-amount-error"`, `<small id="expense-amount-error">`,
 	} {
 		if !strings.Contains(body, want) {
@@ -264,7 +282,7 @@ func checkBalance(t *testing.T, step, month string, wantSurplus, wantDeficit flo
 func TestBalanceIsSaved(t *testing.T) {
 	setupDB(t)
 	month := currentMonth()
-	if _, err := db.Exec("INSERT INTO monthly_budget (month, amount) VALUES ('2000-01', 50)"); err != nil {
+	if _, err := db.Exec("INSERT INTO monthly_budget (month, amount) VALUES (?, 50)", earlierMonth()); err != nil {
 		t.Fatal(err)
 	}
 	expense := func(id, month, amount string) url.Values {
@@ -276,7 +294,7 @@ func TestBalanceIsSaved(t *testing.T) {
 	post(addExpenseItemHandler, expense("", month, "0.1"))
 	post(setBudgetHandler, url.Values{"amount": {"0.3"}})
 	checkBalance(t, "set budget", month, 0.2, 0)
-	checkBalance(t, "set budget", "2000-01", 50, 0)
+	checkBalance(t, "set budget", earlierMonth(), 50, 0)
 
 	post(addExpenseItemHandler, expense("", month, "0.2"))
 	checkBalance(t, "spend exactly", month, 0, 0)
@@ -284,12 +302,12 @@ func TestBalanceIsSaved(t *testing.T) {
 	post(addExpenseItemHandler, expense("", month, "20"))
 	checkBalance(t, "overspend", month, 0, 20)
 
-	post(editExpenseItemHandler, expense("3", "2000-01", "60"))
+	post(editExpenseItemHandler, expense("3", earlierMonth(), "60"))
 	checkBalance(t, "move to another month", month, 0, 0)
-	checkBalance(t, "move to another month", "2000-01", 0, 10)
+	checkBalance(t, "move to another month", earlierMonth(), 0, 10)
 
 	post(deleteExpenseItemHandler, url.Values{"id": {"3"}})
-	checkBalance(t, "delete", "2000-01", 50, 0)
+	checkBalance(t, "delete", earlierMonth(), 50, 0)
 
 	post(setBudgetHandler, url.Values{"amount": {"0.1"}})
 	checkBalance(t, "lower budget", month, 0, 0.2)
@@ -316,9 +334,9 @@ func TestExpenseWithoutBudget(t *testing.T) {
 	post(setBudgetHandler, url.Values{"amount": {"100"}})
 	checkBalance(t, "set budget", month, 80, 0)
 
-	post(editExpenseItemHandler, expense("2000-01"))
+	post(editExpenseItemHandler, expense(earlierMonth()))
 	checkBalance(t, "move to another month", month, 100, 0)
-	checkBalance(t, "move to another month", "2000-01", 0, 20)
+	checkBalance(t, "move to another month", earlierMonth(), 0, 20)
 	if n := countRows(t, "monthly_budget"); n != 2 {
 		t.Errorf("got %d budgets, want 2", n)
 	}
@@ -508,6 +526,134 @@ func TestCategoryTrendIsShown(t *testing.T) {
 	}
 }
 
+// TestSelectMonth checks only the last 12 months can be chosen.
+func TestSelectMonth(t *testing.T) {
+	slots := monthSlots(time.Now())
+	oldest, current := slots[0].Start, slots[11].Start
+	for value, want := range map[string]struct {
+		start time.Time
+		ok    bool
+	}{
+		"":                        {current, true},
+		current.Format("2006-01"): {current, true},
+		oldest.Format("2006-01"):  {oldest, true},
+		oldest.AddDate(0, -1, 0).Format("2006-01"): {current, false},
+		current.AddDate(0, 1, 0).Format("2006-01"): {current, false},
+		"2026-13": {current, false},
+		"x":       {current, false},
+	} {
+		if start, ok := selectMonth(value); !start.Equal(want.start) || ok != want.ok {
+			t.Errorf("%q: got %v, %v, want %v, %v", value, start, ok, want.start, want.ok)
+		}
+	}
+}
+
+// TestPreviousMonth checks every change made while viewing an earlier month saves
+// that month's balance, leaves the current one alone, and returns to that month.
+func TestPreviousMonth(t *testing.T) {
+	setupDB(t)
+	start := monthSlots(time.Now())[8].Start
+	month, home := start.Format("2006-01"), "/?month="+start.Format("2006-01")
+	post(setBudgetHandler, url.Values{"amount": {"500"}})
+
+	expense := url.Values{
+		"id": {"1"}, "name": {"Old lunch"}, "timestamp": {month + "-28T10:00"}, "amount": {"30"}, "category_id": {"2"}, "month": {month},
+	}
+	edited := maps.Clone(expense)
+	edited.Set("amount", "120")
+	for _, tc := range []struct {
+		step             string
+		handler          http.HandlerFunc
+		values           url.Values
+		surplus, deficit float64
+	}{
+		{"budget", setBudgetHandler, url.Values{"amount": {"100"}, "month": {month}}, 100, 0},
+		{"add", addExpenseItemHandler, expense, 70, 0},
+		{"edit", editExpenseItemHandler, edited, 0, 20},
+		{"edit category", editCategoryHandler, url.Values{"id": {"2"}, "name": {"Meals"}, "month": {month}}, 0, 20},
+		{"delete category", deleteCategoryHandler, url.Values{"id": {"2"}, "month": {month}}, 0, 20},
+		{"add category", addCategoryHandler, url.Values{"name": {"Pets"}, "month": {month}}, 0, 20},
+		{"delete", deleteExpenseItemHandler, url.Values{"id": {"1"}, "month": {month}}, 100, 0},
+	} {
+		w := post(tc.handler, tc.values)
+		if got := w.Header().Get("Location"); w.Code != http.StatusSeeOther || got != home {
+			t.Errorf("%s: got status %d to %q, want a redirect to %s", tc.step, w.Code, got, home)
+		}
+		checkBalance(t, tc.step, month, tc.surplus, tc.deficit)
+		checkBalance(t, tc.step, currentMonth(), 500, 0)
+	}
+}
+
+// TestPreviousMonthIsShown checks the page shows only the chosen month.
+func TestPreviousMonthIsShown(t *testing.T) {
+	setupDB(t)
+	start := monthSlots(time.Now())[8].Start
+	month := start.Format("2006-01")
+	for name, date := range map[string]string{"Old lunch": month, "New lunch": currentMonth()} {
+		post(addExpenseItemHandler, url.Values{
+			"name": {name}, "timestamp": {date + "-01T10:00"}, "amount": {"30"}, "category_id": {"2"},
+		})
+	}
+	post(setBudgetHandler, url.Values{"amount": {"75"}, "month": {month}})
+
+	w := httptest.NewRecorder()
+	homeHandler(w, httptest.NewRequest(http.MethodGet, "/?month="+month, nil))
+	body := w.Body.String()
+	for _, want := range []string{
+		"Old lunch", `value="75.00"`, "$45.00 remaining", `<option value="` + month + `" selected>`, `value="` + month + `-01T12:00"`,
+		"Total Expenses for " + start.Format("January 2006"),
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page is missing %s", want)
+		}
+	}
+	if strings.Contains(body, "New lunch") {
+		t.Error("page shows an expense from another month")
+	}
+	if home := getHome(); strings.Contains(home, "Old lunch") || !strings.Contains(home, "New lunch") || strings.Contains(home, "-01T12:00") {
+		t.Error("the default page should show the current month, with no date filled in")
+	}
+}
+
+// TestEveryFormKeepsTheMonth checks no form or link drops the month being viewed.
+func TestEveryFormKeepsTheMonth(t *testing.T) {
+	setupDB(t)
+	month := monthSlots(time.Now())[8].Start.Format("2006-01")
+	for range 2 {
+		post(addExpenseItemHandler, url.Values{
+			"name": {"Lunch"}, "timestamp": {month + "-01T10:00"}, "amount": {"30"}, "category_id": {"2"},
+		})
+	}
+	for path, handler := range map[string]http.HandlerFunc{
+		"/?": homeHandler, "/edit-expense-item?id=1&": editExpenseItemHandler, "/edit-category?id=2&": editCategoryHandler,
+	} {
+		w := httptest.NewRecorder()
+		handler(w, httptest.NewRequest(http.MethodGet, path+"month="+month, nil))
+		body := w.Body.String()
+		forms, fields := strings.Count(body, `method="POST"`), strings.Count(body, `name="month" value="`+month+`"`)
+		if forms == 0 || forms != fields {
+			t.Errorf("%s: %d forms have %d month fields", path, forms, fields)
+		}
+		links, withMonth := strings.Count(body, `<a href="/`), strings.Count(body, "month="+month+"#")
+		if links == 0 || links != withMonth {
+			t.Errorf("%s: %d of %d links have the month", path, withMonth, links)
+		}
+	}
+}
+
+// TestBudgetForUnknownMonthIsRefused checks a bad month cannot change any budget.
+func TestBudgetForUnknownMonthIsRefused(t *testing.T) {
+	setupDB(t)
+	for _, month := range []string{"2000-01", "x"} {
+		if w := post(setBudgetHandler, url.Values{"amount": {"5"}, "month": {month}}); w.Code != http.StatusBadRequest {
+			t.Errorf("month %s: got status %d, want %d", month, w.Code, http.StatusBadRequest)
+		}
+	}
+	if n := countRows(t, "monthly_budget"); n != 0 {
+		t.Errorf("got %d budgets, want 0", n)
+	}
+}
+
 // TestAxis checks the gridline spacing and labels from small to the largest amounts.
 func TestAxis(t *testing.T) {
 	for largest, want := range map[float64]string{
@@ -593,7 +739,7 @@ func TestEditCategory(t *testing.T) {
 func TestDeleteCategory(t *testing.T) {
 	setupDB(t)
 	post(editCategoryHandler, url.Values{"id": {"1"}, "name": {"Other"}})
-	for _, month := range []string{currentMonth(), "2000-01"} {
+	for _, month := range []string{currentMonth(), earlierMonth()} {
 		post(addExpenseItemHandler, url.Values{
 			"name": {"Lunch"}, "timestamp": {month + "-01T00:00"}, "amount": {"5"}, "category_id": {"2"},
 		})
@@ -612,7 +758,7 @@ func TestDeleteCategory(t *testing.T) {
 		t.Errorf("got %d expenses in the default category, want 2", n)
 	}
 	checkBalance(t, "delete category", currentMonth(), 0, 5)
-	checkBalance(t, "delete category", "2000-01", 0, 5)
+	checkBalance(t, "delete category", earlierMonth(), 0, 5)
 }
 
 // TestDeleteCategoryIsRefused checks requests that must not delete anything.
@@ -695,11 +841,35 @@ func TestDeleteExpenseItem(t *testing.T) {
 	}
 }
 
+// TestEditCannotMoveExpenseOutOfRange checks an edit to an old date is refused, and
+// that the date inputs are limited to the same range.
+func TestEditCannotMoveExpenseOutOfRange(t *testing.T) {
+	setupDB(t)
+	saved := url.Values{
+		"id": {"1"}, "name": {"Lunch"}, "timestamp": {currentMonth() + "-01T10:00"}, "amount": {"5"}, "category_id": {"2"},
+	}
+	post(addExpenseItemHandler, saved)
+	moved := maps.Clone(saved)
+	moved.Set("timestamp", "2024-05-01T10:00")
+	w := post(editExpenseItemHandler, moved)
+	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), `<small id="edit-timestamp-error">Enter a date from `) {
+		t.Errorf("got status %d, want %d with a date error", w.Code, http.StatusUnprocessableEntity)
+	}
+	if form, err := loadExpenseForm(1); err != nil || form.Timestamp != saved.Get("timestamp") {
+		t.Errorf("got date %s, %v, want it unchanged", form.Timestamp, err)
+	}
+	earliest, latest := dateRange(time.Now())
+	limits := `min="` + earliest.Format("2006-01-02T15:04") + `" max="` + latest.Format("2006-01-02T15:04") + `"`
+	if n := strings.Count(w.Body.String(), limits); n != 2 {
+		t.Errorf("got %d date inputs with %s, want 2", n, limits)
+	}
+}
+
 // TestDeleteIgnoresGet checks that following a link cannot delete an item.
 func TestDeleteIgnoresGet(t *testing.T) {
 	setupDB(t)
 	post(addExpenseItemHandler, url.Values{
-		"name": {"Lunch"}, "timestamp": {"2026-11-28T12:48"}, "amount": {"5"}, "category_id": {"1"},
+		"name": {"Lunch"}, "timestamp": {earlierMonth() + "-28T12:48"}, "amount": {"5"}, "category_id": {"1"},
 	})
 	deleteExpenseItemHandler(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/delete-expense-item?id=1", nil))
 	if n := countRows(t, "expense_items"); n != 1 {
@@ -760,7 +930,7 @@ func TestEditExpenseItem(t *testing.T) {
 				})
 			}
 			w := post(editExpenseItemHandler, url.Values{
-				"id": {tc.id}, "name": {"Train"}, "description": {"Return"}, "timestamp": {"2026-11-29T08:00"},
+				"id": {tc.id}, "name": {"Train"}, "description": {"Return"}, "timestamp": {earlierMonth() + "-27T08:00"},
 				"amount": {tc.amount}, "category_id": {"2"},
 			})
 			if w.Code != tc.wantStatus {
@@ -776,7 +946,7 @@ func TestEditExpenseItem(t *testing.T) {
 			original := ExpenseForm{ID: 1, Name: "Lunch", Timestamp: timestamp, Amount: "5.00", CategoryID: 1}
 			want := original
 			if tc.wantStatus == http.StatusSeeOther {
-				want = ExpenseForm{ID: 1, Name: "Train", Description: "Return", Timestamp: "2026-11-29T08:00", Amount: "9.99", CategoryID: 2}
+				want = ExpenseForm{ID: 1, Name: "Train", Description: "Return", Timestamp: earlierMonth() + "-27T08:00", Amount: "9.99", CategoryID: 2}
 			}
 			other := original
 			other.ID = 2

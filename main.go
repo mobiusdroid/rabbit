@@ -24,10 +24,7 @@ const (
 	maxNameLength        = 100
 	maxDescriptionLength = 500
 	// Matches the DECIMAL(10, 2) column, whose precision SQLite does not enforce.
-	maxAmount = 99999999.99
-	// Catches half-typed years such as 0026, which date inputs happily submit.
-	minYear      = 2000
-	maxYear      = 2099
+	maxAmount    = 99999999.99
 	maxFormBytes = 64 << 10
 
 	// Identifies the default category, which can be renamed but not deleted.
@@ -66,7 +63,7 @@ var errDefaultCategory = errors.New("The default category cannot be deleted")
 
 var db *sql.DB
 
-// Category is an expense category. Items and Total cover the current month only,
+// Category is an expense category. Items and Total cover the viewed month only,
 // while ItemCount covers every month. IsDefault marks the one category that cannot
 // be deleted.
 type Category struct {
@@ -189,15 +186,21 @@ type TrendChart struct {
 	Ticks      []ChartTick
 }
 
-// HomePage is the data rendered by templates/index.html. Budget is invalid when
-// the current month has neither a budget nor expenses, and Remaining is negative when overspent.
+// HomePage is the data rendered by templates/index.html. Month is the start of the
+// month being viewed, which callers of renderHome must set, and Months lists the
+// ones that can be chosen, newest first. MinDate and MaxDate limit the date inputs to
+// those months. Budget is invalid when Month has neither a budget nor expenses, and
+// Remaining is negative when overspent.
 // EditForm replaces the table row of the item it edits, if its ID is set, and
 // CategoryEditForm does the same for a category's heading. DefaultCategory is the
 // name of the category that takes over the expenses of deleted ones.
 type HomePage struct {
 	Categories   []Category
 	MonthTotal   float64
-	CurrentMonth string
+	Month        time.Time
+	Months       []MonthSlot
+	MinDate      string
+	MaxDate      string
 	Budget       sql.NullFloat64
 	Remaining    float64
 	BudgetForm   BudgetForm
@@ -226,16 +229,18 @@ func formatTime(ts string) string {
 	return t.Format("Jan 2, 2006 @ 3:04 PM")
 }
 
-// homeHandler writes the home page with empty forms to w. The request r is unused.
+// homeHandler writes the home page with empty forms to w, showing the month given
+// in r or the current one if that is missing or invalid.
 func homeHandler(w http.ResponseWriter, r *http.Request) {
-	renderHome(w, http.StatusOK, HomePage{})
+	month, _ := selectMonth(r.FormValue("month"))
+	renderHome(w, http.StatusOK, HomePage{Month: month})
 }
 
 // renderHome loads the categories and budget into page and writes it to w with
 // the given HTTP status. Callers set the form fields of page to redisplay
 // rejected input. If loading or rendering fails, it writes a 500 response.
 func renderHome(w http.ResponseWriter, status int, page HomePage) {
-	categories, err := loadCategoriesWithItems()
+	categories, err := loadCategoriesWithItems(page.Month)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -249,9 +254,7 @@ func renderHome(w http.ResponseWriter, status int, page HomePage) {
 		}
 	}
 
-	page.CurrentMonth = currentMonthWord()
-
-	page.Budget, err = loadBudget(currentMonth())
+	page.Budget, err = loadBudget(page.Month.Format("2006-01"))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -265,6 +268,15 @@ func renderHome(w http.ResponseWriter, status int, page HomePage) {
 	}
 
 	slots := monthSlots(time.Now())
+	page.Months = slices.Clone(slots)
+	slices.Reverse(page.Months)
+	earliest, latest := dateRange(time.Now())
+	page.MinDate, page.MaxDate = earliest.Format("2006-01-02T15:04"), latest.Format("2006-01-02T15:04")
+	if page.ExpenseForm.Errors == nil && !page.Month.Equal(page.Months[0].Start) {
+		// An empty date input opens its calendar on today, far from the month being filled in.
+		page.ExpenseForm.Timestamp = page.Month.Format("2006-01-02") + "T12:00"
+	}
+
 	months, err := loadHistory(slots)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -298,9 +310,9 @@ func renderHome(w http.ResponseWriter, status int, page HomePage) {
 }
 
 // loadCategoriesWithItems returns all categories sorted by name, each with its
-// expense items and total for the current month. The error is non-nil if a
-// query fails.
-func loadCategoriesWithItems() ([]Category, error) {
+// expense items and total for the month beginning at monthStart. The error is
+// non-nil if a query fails.
+func loadCategoriesWithItems(monthStart time.Time) ([]Category, error) {
 	rows, err := db.Query(`SELECT id, name, COALESCE(description, ''), COALESCE(slug, '') = ?,
 			(SELECT COUNT(*) FROM expense_items WHERE category_id = categories.id)
 		FROM categories ORDER BY LOWER(name) ASC`, defaultCategorySlug)
@@ -323,8 +335,6 @@ func loadCategoriesWithItems() ([]Category, error) {
 		return nil, err
 	}
 
-	now := time.Now()
-	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
 	nextMonthStart := monthStart.AddDate(0, 1, 0)
 
 	itemRows, err := db.Query(`SELECT id, name, COALESCE(description, ''), timestamp, amount, category_id
@@ -350,16 +360,31 @@ func loadCategoriesWithItems() ([]Category, error) {
 	return categories, itemRows.Err()
 }
 
-// currentMonth returns the current local month as YYYY-MM, the key of the
-// monthly_budget table.
-func currentMonth() string {
-	return time.Now().Format("2006-01")
+// dateRange returns the first and last second of the historyMonths months ending with
+// the one containing now.
+func dateRange(now time.Time) (time.Time, time.Time) {
+	slots := monthSlots(now)
+	return slots[0].Start, slots[len(slots)-1].Start.AddDate(0, 1, 0).Add(-time.Second)
 }
 
-// currentMonthWord returns the current local month as January 2006, for displaying
-// a prettier date in the template.
-func currentMonthWord() string {
-	return time.Now().Format("January 2006")
+// selectMonth returns the start of the month given as YYYY-MM, or of the current
+// month if value is empty. If value is not one of the months offered on the page, it
+// returns the current month and false.
+func selectMonth(value string) (time.Time, bool) {
+	slots := monthSlots(time.Now())
+	for _, slot := range slots {
+		if slot.Start.Format("2006-01") == value {
+			return slot.Start, true
+		}
+	}
+	return slots[len(slots)-1].Start, value == ""
+}
+
+// homeURL returns the address of the home page showing the month given as YYYY-MM,
+// or the current one if that month cannot be viewed.
+func homeURL(month string) string {
+	start, _ := selectMonth(month)
+	return "/?month=" + start.Format("2006-01")
 }
 
 // loadBudget returns the budget for month, given as YYYY-MM. The result is
@@ -681,7 +706,7 @@ func validateText(errs FormErrors, field, value string, maxLength int, required 
 }
 
 // validateTimestamp returns an error message if value is not a datetime-local
-// date within the supported years, or "" if it is valid.
+// date within the months that can be viewed, or "" if it is valid.
 func validateTimestamp(value string) string {
 	if value == "" {
 		return "This field is required."
@@ -694,8 +719,8 @@ func validateTimestamp(value string) string {
 	if err != nil {
 		return "Enter a valid date and time."
 	}
-	if t.Year() < minYear || t.Year() > maxYear {
-		return fmt.Sprintf("Enter a year from %d to %d.", minYear, maxYear)
+	if earliest, latest := dateRange(time.Now()); t.Before(earliest) || t.After(latest) {
+		return fmt.Sprintf("Enter a date from %s to %s.", earliest.Format("January 2006"), latest.Format("January 2006"))
 	}
 	return ""
 }
@@ -782,6 +807,7 @@ func addCategoryHandler(w http.ResponseWriter, r *http.Request) {
 	if !parsePostForm(w, r) {
 		return
 	}
+	month, _ := selectMonth(r.FormValue("month"))
 
 	form := newCategoryForm(r)
 	if len(form.Errors) == 0 {
@@ -794,11 +820,11 @@ func addCategoryHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(form.Errors) > 0 {
-		renderHome(w, http.StatusUnprocessableEntity, HomePage{CategoryForm: form})
+		renderHome(w, http.StatusUnprocessableEntity, HomePage{Month: month, CategoryForm: form})
 		return
 	}
 
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	http.Redirect(w, r, homeURL(r.FormValue("month")), http.StatusSeeOther)
 }
 
 // loadCategoryForm returns a form filled in with the saved category id. The error
@@ -818,6 +844,7 @@ func editCategoryHandler(w http.ResponseWriter, r *http.Request) {
 	if !parsePostForm(w, r) {
 		return
 	}
+	month, _ := selectMonth(r.FormValue("month"))
 	id, err := strconv.Atoi(r.FormValue("id"))
 	if err != nil {
 		http.Error(w, "Invalid category", http.StatusBadRequest)
@@ -833,7 +860,7 @@ func editCategoryHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method != http.MethodPost {
-		renderHome(w, http.StatusOK, HomePage{CategoryEditForm: saved})
+		renderHome(w, http.StatusOK, HomePage{Month: month, CategoryEditForm: saved})
 		return
 	}
 
@@ -849,11 +876,11 @@ func editCategoryHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(form.Errors) > 0 {
-		renderHome(w, http.StatusUnprocessableEntity, HomePage{CategoryEditForm: form})
+		renderHome(w, http.StatusUnprocessableEntity, HomePage{Month: month, CategoryEditForm: form})
 		return
 	}
 
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	http.Redirect(w, r, homeURL(r.FormValue("month")), http.StatusSeeOther)
 }
 
 // deleteCategory moves every expense item of category id to the default category
@@ -908,11 +935,12 @@ func deleteCategoryHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	http.Redirect(w, r, homeURL(r.FormValue("month")), http.StatusSeeOther)
 }
 
 // addExpenseItemHandler saves the expense item submitted in r and redirects
-// home through w. Invalid input redisplays the form with errors instead.
+// through w to the month it is dated in, so the new item is visible. Invalid input
+// redisplays the form with errors instead.
 func addExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
@@ -921,6 +949,7 @@ func addExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
 	if !parsePostForm(w, r) {
 		return
 	}
+	month, _ := selectMonth(r.FormValue("month"))
 
 	form, err := newExpenseForm(r)
 	if err != nil {
@@ -928,7 +957,7 @@ func addExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(form.Errors) > 0 {
-		renderHome(w, http.StatusUnprocessableEntity, HomePage{ExpenseForm: form})
+		renderHome(w, http.StatusUnprocessableEntity, HomePage{Month: month, ExpenseForm: form})
 		return
 	}
 
@@ -939,7 +968,7 @@ func addExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	http.Redirect(w, r, homeURL(form.Timestamp[:len("2006-01")]), http.StatusSeeOther)
 }
 
 // loadExpenseForm returns a form filled in with the saved expense item id. The
@@ -970,6 +999,7 @@ func editExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
 	if !parsePostForm(w, r) {
 		return
 	}
+	month, _ := selectMonth(r.FormValue("month"))
 	id, err := strconv.Atoi(r.FormValue("id"))
 	if err != nil {
 		http.Error(w, "Invalid expense item", http.StatusBadRequest)
@@ -985,7 +1015,7 @@ func editExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method != http.MethodPost {
-		renderHome(w, http.StatusOK, HomePage{EditForm: saved})
+		renderHome(w, http.StatusOK, HomePage{Month: month, EditForm: saved})
 		return
 	}
 
@@ -996,7 +1026,7 @@ func editExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	form.ID = id
 	if len(form.Errors) > 0 {
-		renderHome(w, http.StatusUnprocessableEntity, HomePage{EditForm: form})
+		renderHome(w, http.StatusUnprocessableEntity, HomePage{Month: month, EditForm: form})
 		return
 	}
 
@@ -1007,7 +1037,7 @@ func editExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	http.Redirect(w, r, homeURL(r.FormValue("month")), http.StatusSeeOther)
 }
 
 // deleteExpenseItemHandler deletes the expense item whose ID is submitted in r
@@ -1033,12 +1063,13 @@ func deleteExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	http.Redirect(w, r, homeURL(r.FormValue("month")), http.StatusSeeOther)
 }
 
-// setBudgetHandler saves the submitted amount from r as the current month's
-// budget, replacing any earlier one, and redirects home through w. Invalid
-// input redisplays the form with errors instead.
+// setBudgetHandler saves the submitted amount from r as the budget of the
+// submitted month, replacing any earlier one, and redirects home through w. An
+// invalid amount redisplays the form with errors instead, and a month that cannot
+// be viewed is answered with status 400.
 func setBudgetHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
@@ -1048,22 +1079,29 @@ func setBudgetHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Falling back to the current month here would overwrite the wrong budget.
+	month, ok := selectMonth(r.PostFormValue("month"))
+	if !ok {
+		http.Error(w, "Choose one of the last 12 months", http.StatusBadRequest)
+		return
+	}
+
 	form := BudgetForm{Amount: strings.TrimSpace(r.PostFormValue("amount")), Errors: FormErrors{}}
 	if msg := validateAmount(form.Amount); msg != "" {
 		form.Errors["amount"] = msg
-		renderHome(w, http.StatusUnprocessableEntity, HomePage{BudgetForm: form})
+		renderHome(w, http.StatusUnprocessableEntity, HomePage{Month: month, BudgetForm: form})
 		return
 	}
 
 	err := execAndUpdateBalances(`INSERT INTO monthly_budget (month, amount) VALUES (?, ?)
 		ON CONFLICT (month) DO UPDATE SET amount = excluded.amount`,
-		currentMonth(), form.Amount)
+		month.Format("2006-01"), form.Amount)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	http.Redirect(w, r, homeURL(r.FormValue("month")), http.StatusSeeOther)
 }
 
 // addBalanceColumns adds the surplus and deficit columns to the monthly_budget
