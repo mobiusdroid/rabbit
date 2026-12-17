@@ -6,8 +6,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -787,6 +789,48 @@ func TestUploadsAreRefused(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// TestSecurityHeadersAreSent checks every kind of response has them, even refusals.
+func TestSecurityHeadersAreSent(t *testing.T) {
+	setupDB(t)
+	for url, wantStatus := range map[string]int{
+		"http://localhost:8080/":                  http.StatusOK,
+		"http://localhost:8080/static/app.js":     http.StatusOK,
+		"http://localhost:8080/static/missing.js": http.StatusNotFound,
+		"http://evil.example/":                    http.StatusForbidden,
+	} {
+		w := httptest.NewRecorder()
+		newHandler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, url, nil))
+		if w.Code != wantStatus {
+			t.Errorf("%s: got status %d, want %d", url, w.Code, wantStatus)
+		}
+		policy := w.Header().Get("Content-Security-Policy")
+		for _, want := range []string{"default-src 'none'", "script-src 'self';", "style-src 'self';", "frame-ancestors 'none'"} {
+			if !strings.Contains(policy, want) {
+				t.Errorf("%s: policy %q lacks %q", url, policy, want)
+			}
+		}
+		if got := w.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+			t.Errorf("%s: got X-Content-Type-Options %q, want nosniff", url, got)
+		}
+	}
+}
+
+// TestPageHasNothingInline checks the template for code the security policy would
+// silently block.
+func TestPageHasNothingInline(t *testing.T) {
+	page, err := os.ReadFile("templates/index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	inline := regexp.MustCompile(`(?i)<style|\sstyle=|\son[a-z]+=|javascript:|https?://|<script[^>]*>[^<]`)
+	if found := inline.FindAllString(string(page), -1); found != nil {
+		t.Errorf("found %q, which the security policy blocks", found)
+	}
+	if !strings.Contains(string(page), `<script type="module" src="/static/app.js"></script>`) {
+		t.Error("page does not load its script")
 	}
 }
 

@@ -25,6 +25,11 @@ import (
 const (
 	// There is no login, so the app must not be reachable from other devices.
 	listenAddress = "127.0.0.1:8080"
+	// Inline scripts and styles stay blocked, so text that slipped past the template's
+	// escaping still could not run. The data: images are icons in Pico's stylesheet.
+	contentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; " +
+		"img-src 'self' data:; connect-src 'self'; form-action 'self'; " +
+		"base-uri 'none'; frame-ancestors 'none'"
 
 	maxNameLength        = 100
 	maxDescriptionLength = 500
@@ -1238,8 +1243,19 @@ func refuseUploads(next http.Handler) http.Handler {
 	})
 }
 
+// addSecurityHeaders returns a handler that tells browsers to limit what the responses
+// of next can do, and then passes every request to next.
+func addSecurityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Security-Policy", contentSecurityPolicy)
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		next.ServeHTTP(w, r)
+	})
+}
+
 // newHandler returns the handler for the whole app: every route, behind the checks
-// that keep other websites from reading or changing the data and that refuse uploads.
+// that keep other websites from reading or changing the data and that refuse uploads,
+// with security headers on every response.
 func newHandler() http.Handler {
 	mux := http.NewServeMux()
 
@@ -1253,7 +1269,7 @@ func newHandler() http.Handler {
 	mux.HandleFunc("/delete-expense-item", deleteExpenseItemHandler)
 	mux.HandleFunc("/set-budget", setBudgetHandler)
 
-	return allowLocalhostOnly(http.NewCrossOriginProtection().Handler(refuseUploads(mux)))
+	return addSecurityHeaders(allowLocalhostOnly(http.NewCrossOriginProtection().Handler(refuseUploads(mux))))
 }
 
 // main opens the database and starts the web server.

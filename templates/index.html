@@ -15,7 +15,7 @@
             <label>
                 Month:
                 {{/* autocomplete="off" stops browsers restoring an earlier choice that the page no longer shows. */}}
-                <select name="month" autocomplete="off" onchange="this.form.submit()">
+                <select name="month" autocomplete="off">
                     {{range $i, $slot := .Months}}
                     <option value="{{.Start.Format "2006-01"}}"{{if .Start.Equal $.Month}} selected{{end}}>{{.Start.Format "January 2006"}}{{if eq $i 0}} (current){{end}}</option>
                     {{end}}
@@ -132,7 +132,7 @@
                     <div class="actions">
                         <a href="/edit-category?id={{.ID}}&amp;month={{$.Month.Format "2006-01"}}#category-{{.ID}}" role="button" class="outline secondary" data-in-place aria-label="Edit category {{.Name}}">Edit</a>
                         {{if not .IsDefault}}
-                        <form action="/delete-category" method="POST" data-confirm="{{if .ItemCount}}Move {{.ItemCount}} expense{{if ne .ItemCount 1}}s{{end}} from all months to &quot;{{$.DefaultCategory}}&quot; and delete{{else}}Delete{{end}} &quot;{{.Name}}&quot;? This cannot be undone." onsubmit="return confirm(this.dataset.confirm)">
+                        <form action="/delete-category" method="POST" data-confirm="{{if .ItemCount}}Move {{.ItemCount}} expense{{if ne .ItemCount 1}}s{{end}} from all months to &quot;{{$.DefaultCategory}}&quot; and delete{{else}}Delete{{end}} &quot;{{.Name}}&quot;? This cannot be undone.">
                             {{template "month-field" $.Month}}
                             <input type="hidden" name="id" value="{{.ID}}">
                             <button type="submit" class="outline secondary" aria-label="Delete category {{.Name}}">Delete</button>
@@ -192,7 +192,7 @@
                                 <td role="cell" class="amount">${{printf "%.2f" .Amount}}</td>
                                 <td role="cell" class="actions">
                                     <a href="/edit-expense-item?id={{.ID}}&amp;month={{$.Month.Format "2006-01"}}#expense-{{.ID}}" role="button" class="outline secondary" data-in-place aria-label="Edit {{.Name}}">Edit</a>
-                                    <form action="/delete-expense-item" method="POST" data-name="{{.Name}}" onsubmit="return confirm('Delete &quot;' + this.dataset.name + '&quot;? This cannot be undone.')">
+                                    <form action="/delete-expense-item" method="POST" data-confirm="Delete &quot;{{.Name}}&quot;? This cannot be undone.">
                                         {{template "month-field" $.Month}}
                                         <input type="hidden" name="id" value="{{.ID}}">
                                         <button type="submit" class="outline secondary" aria-label="Delete {{.Name}}">Delete</button>
@@ -363,56 +363,7 @@
             {{end}}
         </section>
     </main>
-    <script type="module">
-        // Without this script the same links and form still work, but each step reloads
-        // the page, losing the scroll position and anything typed in the other forms.
-        async function updateInPlace(url, options, fallback) {
-            let page;
-            try {
-                const response = await fetch(url, options);
-                page = new DOMParser().parseFromString(await response.text(), "text/html");
-            } catch {
-                return fallback();
-            }
-            if (!page.getElementById("expenses")) {
-                return fallback();
-            }
-            for (const id of ["expenses", "month-total", "history", "category-history"]) {
-                document.getElementById(id).replaceWith(page.getElementById(id));
-            }
-            // Only the options, so a renamed category shows up without losing the choice made here.
-            const select = document.getElementById("expense-category");
-            const chosen = select.value;
-            select.replaceChildren(...page.getElementById("expense-category").options);
-            select.value = chosen;
-            const row = document.querySelector(new URL(url, location.href).hash);
-            const target = row?.querySelector("[aria-invalid]") ?? row?.querySelector("[name=name]") ?? row?.querySelector("a");
-            target?.focus();
-        }
-
-        // Going back can restore the page as it was left, with the next month already chosen.
-        window.addEventListener("pageshow", () => document.getElementById("month-form").reset());
-
-        document.addEventListener("click", (event) => {
-            const link = event.target.closest("a[data-in-place]");
-            if (!link || event.ctrlKey || event.metaKey || event.shiftKey) {
-                return;
-            }
-            event.preventDefault();
-            updateInPlace(link.href, {}, () => location.assign(link.href));
-        });
-
-        document.addEventListener("submit", (event) => {
-            const form = event.target;
-            // Not form.id: the hidden field named "id" shadows that property.
-            if (!form.matches("#edit-form, #edit-category-form")) {
-                return;
-            }
-            event.preventDefault();
-            const body = new URLSearchParams(new FormData(form));
-            updateInPlace(form.action, { method: "POST", body }, () => form.submit());
-        });
-    </script>
+    <script type="module" src="/static/app.js"></script>
 </body>
 </html>
 {{define "month-field"}}<input type="hidden" name="month" value="{{.Format "2006-01"}}">{{end}}

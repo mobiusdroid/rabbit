@@ -11,7 +11,8 @@ flowchart TD
     openDB --> addBalanceColumns["addBalanceColumns()"]
     openDB --> ensureDefaultCategory["ensureDefaultCategory()"]
     main --> newHandler["newHandler()"]
-    newHandler --> allowLocalhostOnly["allowLocalhostOnly()"]
+    newHandler --> addSecurityHeaders["addSecurityHeaders()"]
+    addSecurityHeaders --> allowLocalhostOnly["allowLocalhostOnly()"]
     allowLocalhostOnly --> refuseUploads["refuseUploads()"]
     refuseUploads --> home["GET /"]
     refuseUploads --> static["GET /static/"]
@@ -29,6 +30,7 @@ flowchart TD
     static --> staticHandler["staticHandler()"]
     staticHandler --> style["static/style.css"]
     staticHandler --> pico["static/pico.min.css"]
+    staticHandler --> script["static/app.js"]
     addCategory --> addCategoryHandler["addCategoryHandler()"]
     showEditCategory & saveEditCategory --> editCategoryHandler["editCategoryHandler()"]
     deleteCategoryRoute --> deleteCategoryHandler["deleteCategoryHandler()"]
@@ -95,6 +97,11 @@ There is no login, so three checks keep the data private to this computer:
 `newHandler()` puts the last two in front of every route. Cross-origin protection lets every
 GET through, so a GET must never change data.
 
+`addSecurityHeaders()` adds a Content Security Policy to every response. Browsers then load
+scripts and styles only from `static/`, and do not let other sites show the app in a frame.
+Inline scripts, `on...` attributes and `style` attributes are blocked, so scripts belong in
+`static/app.js` and styles in `static/style.css`.
+
 ## Choosing a month
 
 The page shows one month, given as `month=YYYY-MM` in the address, and the dropdown offers
@@ -151,7 +158,7 @@ eight categories, the seven largest keep their own line and the rest share a gra
 category's heading as the form.
 
 `GET /edit-expense-item` returns the home page with that item's table row rendered as a
-form. A small script in `templates/index.html` fetches it and swaps in only the expense
+form. A small script, `static/app.js`, fetches it and swaps in only the expense
 list, month total and charts, so the page does not reload. Without the script, the same links
 and form work through normal page loads.
 
