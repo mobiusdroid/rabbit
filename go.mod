@@ -1,6 +1,6 @@
 module expense_tracker
 
-go 1.26.8
+go 1.26.12
 
 require (
 	github.com/dustin/go-humanize v1.1.0 // indirect
