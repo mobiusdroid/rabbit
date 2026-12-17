@@ -294,6 +294,35 @@ func TestBalanceIsSaved(t *testing.T) {
 	checkBalance(t, "lower budget", month, 0, 0.2)
 }
 
+// TestExpenseWithoutBudget checks a month's first expense creates a budget of 0,
+// which setting a budget later replaces.
+func TestExpenseWithoutBudget(t *testing.T) {
+	setupDB(t)
+	month := currentMonth()
+	expense := func(month string) url.Values {
+		return url.Values{
+			"id": {"1"}, "name": {"Gum"}, "timestamp": {month + "-01T00:00"}, "amount": {"20"}, "category_id": {"1"},
+		}
+	}
+
+	post(addExpenseItemHandler, expense(month))
+	checkBalance(t, "add", month, 0, 20)
+	var amount float64
+	if err := db.QueryRow("SELECT amount FROM monthly_budget WHERE month = ?", month).Scan(&amount); err != nil || amount != 0 {
+		t.Errorf("got amount %v, %v, want 0", amount, err)
+	}
+
+	post(setBudgetHandler, url.Values{"amount": {"100"}})
+	checkBalance(t, "set budget", month, 80, 0)
+
+	post(editExpenseItemHandler, expense("2000-01"))
+	checkBalance(t, "move to another month", month, 100, 0)
+	checkBalance(t, "move to another month", "2000-01", 0, 20)
+	if n := countRows(t, "monthly_budget"); n != 2 {
+		t.Errorf("got %d budgets, want 2", n)
+	}
+}
+
 // TestOldDatabaseGainsBalances checks openDB upgrades a table without the columns.
 func TestOldDatabaseGainsBalances(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "old.db")

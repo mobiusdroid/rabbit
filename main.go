@@ -34,8 +34,12 @@ const (
 var amountPattern = regexp.MustCompile(`^(\d+(\.\d{1,2})?|\.\d{1,2})$`)
 
 // Recomputing every month, rather than adjusting one, keeps the saved balances
-// right when an edit moves an expense from one month to another.
+// right when an edit moves an expense from one month to another. Months with
+// expenses but no budget get a budget of 0, so their spending is still recorded.
 const updateBalancesSQL = `
+	INSERT INTO monthly_budget (month, amount)
+	SELECT DISTINCT substr(timestamp, 1, 7), 0 FROM expense_items
+	WHERE substr(timestamp, 1, 7) NOT IN (SELECT month FROM monthly_budget);
 	UPDATE monthly_budget
 	SET surplus = MAX(balances.balance, 0), deficit = MAX(-balances.balance, 0)
 	FROM (
@@ -99,7 +103,7 @@ type BudgetForm struct {
 }
 
 // HomePage is the data rendered by templates/index.html. Budget is invalid when
-// none is set for the current month, and Remaining is negative when overspent.
+// the current month has neither a budget nor expenses, and Remaining is negative when overspent.
 // EditForm replaces the table row of the item it edits, if its ID is set.
 type HomePage struct {
 	Categories   []Category
@@ -236,7 +240,7 @@ func currentMonth() string {
 }
 
 // loadBudget returns the budget for month, given as YYYY-MM. The result is
-// invalid if no budget is set, and the error is non-nil only if the query fails.
+// invalid if the month has no row, and the error is non-nil only if the query fails.
 func loadBudget(month string) (sql.NullFloat64, error) {
 	var budget sql.NullFloat64
 	err := db.QueryRow("SELECT amount FROM monthly_budget WHERE month = ?", month).Scan(&budget)
@@ -247,7 +251,8 @@ func loadBudget(month string) (sql.NullFloat64, error) {
 }
 
 // execAndUpdateBalances runs query, a write to expense_items or monthly_budget,
-// with args and then updates the surplus and deficit of every budgeted month.
+// with args and then updates the surplus and deficit of every month, adding a
+// budget of 0 for any month that has expenses but no budget.
 // If either step fails, neither is saved and the error is returned.
 func execAndUpdateBalances(query string, args ...any) error {
 	tx, err := db.Begin()
@@ -574,7 +579,8 @@ func setBudgetHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 // addBalanceColumns adds the surplus and deficit columns to the monthly_budget
-// table of conn if they are missing, and fills them in for every saved budget.
+// table of conn if they are missing, and fills them in for every month that has
+// a budget or expenses.
 // The error is non-nil if a query fails.
 func addBalanceColumns(conn *sql.DB) error {
 	for _, column := range []string{"surplus", "deficit"} {

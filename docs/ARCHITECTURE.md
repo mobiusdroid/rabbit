@@ -56,7 +56,9 @@ flowchart TD
 
 `monthly_budget` holds one overall budget per month, keyed by `month` as `YYYY-MM` text in
 the server's local time. The server always uses the current month, so saving again
-replaces that month's amount and a new month starts without a budget.
+replaces that month's amount. A new month has no row until a budget is saved or an expense
+is dated in it. If the expense comes first, the row gets an `amount` of 0, so all of that
+month's spending counts as a deficit until a budget is set.
 
 Each row also saves the month's `surplus` (budget left) and `deficit` (amount overspent).
 At most one is above zero, and both are zero when the budget is spent exactly. They are
