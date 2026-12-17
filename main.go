@@ -29,6 +29,9 @@ const (
 	maxYear      = 2099
 	maxFormBytes = 64 << 10
 
+	// Identifies the default category, which can be renamed but not deleted.
+	defaultCategorySlug = "uncategorized"
+
 	historyMonths = 12
 	// Vertical positions in the chart, in pixels. Horizontal ones are percentages, so
 	// the chart fits any screen without shrinking its text.
@@ -56,15 +59,21 @@ const updateBalancesSQL = `
 	) AS balances
 	WHERE monthly_budget.id = balances.id`
 
+var errDefaultCategory = errors.New("The default category cannot be deleted")
+
 var db *sql.DB
 
-// Category is an expense category. Items and Total cover the current month only.
+// Category is an expense category. Items and Total cover the current month only,
+// while ItemCount covers every month. IsDefault marks the one category that cannot
+// be deleted.
 type Category struct {
 	ID          int
 	Name        string
 	Description string
 	HexColor    string
 	Slug        string
+	IsDefault   bool
+	ItemCount   int
 	Items       []ExpenseItem
 	Total       float64
 }
@@ -82,8 +91,10 @@ type ExpenseItem struct {
 // FormErrors maps a form field name to the message shown beside that field.
 type FormErrors map[string]string
 
-// CategoryForm holds a submitted category and any validation errors.
+// CategoryForm holds a submitted category and any validation errors. ID is the
+// category being edited, or 0 when adding a new one.
 type CategoryForm struct {
+	ID          int
 	Name        string
 	Description string
 	Errors      FormErrors
@@ -142,7 +153,9 @@ type HistoryChart struct {
 
 // HomePage is the data rendered by templates/index.html. Budget is invalid when
 // the current month has neither a budget nor expenses, and Remaining is negative when overspent.
-// EditForm replaces the table row of the item it edits, if its ID is set.
+// EditForm replaces the table row of the item it edits, if its ID is set, and
+// CategoryEditForm does the same for a category's heading. DefaultCategory is the
+// name of the category that takes over the expenses of deleted ones.
 type HomePage struct {
 	Categories   []Category
 	MonthTotal   float64
@@ -154,6 +167,9 @@ type HomePage struct {
 	ExpenseForm  ExpenseForm
 	EditForm     ExpenseForm
 	History      HistoryChart
+
+	CategoryEditForm CategoryForm
+	DefaultCategory  string
 }
 
 // formatTime converts ts, an RFC 3339 timestamp, to a readable date. It returns
@@ -189,6 +205,9 @@ func renderHome(w http.ResponseWriter, status int, page HomePage) {
 	page.Categories = categories
 	for _, c := range categories {
 		page.MonthTotal += c.Total
+		if c.IsDefault {
+			page.DefaultCategory = c.Name
+		}
 	}
 
 	page.CurrentMonth = currentMonthWord()
@@ -235,7 +254,9 @@ func renderHome(w http.ResponseWriter, status int, page HomePage) {
 // expense items and total for the current month. The error is non-nil if a
 // query fails.
 func loadCategoriesWithItems() ([]Category, error) {
-	rows, err := db.Query("SELECT id, name, COALESCE(description, '') FROM categories ORDER BY LOWER(name) ASC")
+	rows, err := db.Query(`SELECT id, name, COALESCE(description, ''), COALESCE(slug, '') = ?,
+			(SELECT COUNT(*) FROM expense_items WHERE category_id = categories.id)
+		FROM categories ORDER BY LOWER(name) ASC`, defaultCategorySlug)
 	if err != nil {
 		return nil, err
 	}
@@ -245,7 +266,7 @@ func loadCategoriesWithItems() ([]Category, error) {
 	indexByID := map[int]int{}
 	for rows.Next() {
 		var c Category
-		if err := rows.Scan(&c.ID, &c.Name, &c.Description); err != nil {
+		if err := rows.Scan(&c.ID, &c.Name, &c.Description, &c.IsDefault, &c.ItemCount); err != nil {
 			return nil, err
 		}
 		indexByID[c.ID] = len(categories)
@@ -588,6 +609,116 @@ func addCategoryHandler(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
+// loadCategoryForm returns a form filled in with the saved category id. The error
+// is sql.ErrNoRows if there is no such category, or any other query failure.
+func loadCategoryForm(id int) (CategoryForm, error) {
+	form := CategoryForm{ID: id}
+	err := db.QueryRow("SELECT name, COALESCE(description, '') FROM categories WHERE id = ?", id).
+		Scan(&form.Name, &form.Description)
+	return form, err
+}
+
+// editCategoryHandler edits the category whose ID is given in r. A GET writes the
+// home page to w with the category's heading as a form, and a POST saves the
+// submitted changes and redirects home. Invalid input redisplays the form with
+// errors, a non-numeric ID gets status 400, and an unknown one 404.
+func editCategoryHandler(w http.ResponseWriter, r *http.Request) {
+	if !parsePostForm(w, r) {
+		return
+	}
+	id, err := strconv.Atoi(r.FormValue("id"))
+	if err != nil {
+		http.Error(w, "Invalid category", http.StatusBadRequest)
+		return
+	}
+
+	saved, err := loadCategoryForm(id)
+	if errors.Is(err, sql.ErrNoRows) {
+		http.Error(w, "Category not found", http.StatusNotFound)
+		return
+	} else if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if r.Method != http.MethodPost {
+		renderHome(w, http.StatusOK, HomePage{CategoryEditForm: saved})
+		return
+	}
+
+	form := newCategoryForm(r)
+	form.ID = id
+	if len(form.Errors) == 0 {
+		_, err := db.Exec("UPDATE categories SET name = ?, description = ? WHERE id = ?", form.Name, form.Description, id)
+		if isUniqueViolation(err) {
+			form.Errors["name"] = "A category with this name already exists."
+		} else if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+	}
+	if len(form.Errors) > 0 {
+		renderHome(w, http.StatusUnprocessableEntity, HomePage{CategoryEditForm: form})
+		return
+	}
+
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+// deleteCategory moves every expense item of category id to the default category
+// and deletes the category. If either step fails, neither is saved. The error is
+// errDefaultCategory if id is the default category, or any query failure.
+func deleteCategory(id int) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	var defaultID int
+	if err := tx.QueryRow("SELECT id FROM categories WHERE slug = ?", defaultCategorySlug).Scan(&defaultID); err != nil {
+		return err
+	}
+	if id == defaultID {
+		return errDefaultCategory
+	}
+	if _, err := tx.Exec("UPDATE expense_items SET category_id = ? WHERE category_id = ?", defaultID, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec("DELETE FROM categories WHERE id = ?", id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// deleteCategoryHandler deletes the category whose ID is submitted in r, keeping
+// its expense items, and redirects home through w. A non-numeric ID or that of the
+// default category is answered with status 400.
+func deleteCategoryHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return
+	}
+	if !parsePostForm(w, r) {
+		return
+	}
+
+	id, err := strconv.Atoi(r.PostFormValue("id"))
+	if err != nil {
+		http.Error(w, "Invalid category", http.StatusBadRequest)
+		return
+	}
+
+	if err := deleteCategory(id); errors.Is(err, errDefaultCategory) {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	} else if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
 // addExpenseItemHandler saves the expense item submitted in r and redirects
 // home through w. Invalid input redisplays the form with errors instead.
 func addExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
@@ -765,8 +896,26 @@ func addBalanceColumns(conn *sql.DB) error {
 	return err
 }
 
+// ensureDefaultCategory adds the default category to conn if it is missing. An
+// existing category named Uncategorized becomes the default instead of getting a
+// near duplicate. The error is non-nil if a query fails.
+func ensureDefaultCategory(conn *sql.DB) error {
+	_, err := conn.Exec(`
+	UPDATE categories SET slug = ?1
+	WHERE id = (SELECT MIN(id) FROM categories WHERE LOWER(name) = 'uncategorized')
+		AND NOT EXISTS (SELECT 1 FROM categories WHERE slug = ?1)`, defaultCategorySlug)
+	if err != nil {
+		return err
+	}
+	_, err = conn.Exec(`
+	INSERT INTO categories (name, slug)
+	SELECT 'Uncategorized', ?1
+	WHERE NOT EXISTS (SELECT 1 FROM categories WHERE slug = ?1)`, defaultCategorySlug)
+	return err
+}
+
 // openDB opens the SQLite database at path, creating the file and any missing
-// tables or columns, and returns the connection. The error is non-nil if any
+// tables, columns or default category, and returns the connection. The error is non-nil if any
 // of this fails.
 func openDB(path string) (*sql.DB, error) {
 	conn, err := sql.Open("sqlite", path)
@@ -804,6 +953,10 @@ func openDB(path string) (*sql.DB, error) {
 		conn.Close()
 		return nil, err
 	}
+	if err := ensureDefaultCategory(conn); err != nil {
+		conn.Close()
+		return nil, err
+	}
 	return conn, nil
 }
 
@@ -818,6 +971,8 @@ func main() {
 
 	http.HandleFunc("/", homeHandler)
 	http.HandleFunc("/add-category", addCategoryHandler)
+	http.HandleFunc("/edit-category", editCategoryHandler)
+	http.HandleFunc("/delete-category", deleteCategoryHandler)
 	http.HandleFunc("/add-expense-item", addExpenseItemHandler)
 	http.HandleFunc("/edit-expense-item", editExpenseItemHandler)
 	http.HandleFunc("/delete-expense-item", deleteExpenseItemHandler)

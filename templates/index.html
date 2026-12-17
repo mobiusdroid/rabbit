@@ -112,6 +112,20 @@
             padding: 0.2rem 0.6rem;
             font-size: 0.875rem;
         }
+        .category-header {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.5rem 1rem;
+            align-items: center;
+        }
+        .category-header > div:not(.actions) {
+            flex: 1 1 10rem;
+            min-width: 0;
+            overflow-wrap: anywhere;
+        }
+        form.category-header, .category-header input, .category-header input + small {
+            margin: 0;
+        }
         .amount {
             text-align: right;
             white-space: nowrap;
@@ -297,7 +311,6 @@
             </form>
         </section>
 
-        {{if .Categories}}
         <section>
             <h2>Add Expense Item</h2>
             <form action="/add-expense-item" method="POST">
@@ -316,7 +329,7 @@
                 <div class="grid">
                     <label>
                         Category
-                        <select name="category_id" required {{with .ExpenseForm.Errors.category_id}}aria-invalid="true" aria-describedby="expense-category-id-error"{{end}}>
+                        <select id="expense-category" name="category_id" required {{with .ExpenseForm.Errors.category_id}}aria-invalid="true" aria-describedby="expense-category-id-error"{{end}}>
                             {{range .Categories}}
                             <option value="{{.ID}}"{{if eq .ID $.ExpenseForm.CategoryID}} selected{{end}}>{{.Name}}</option>
                             {{end}}
@@ -337,16 +350,46 @@
                 <button type="submit">Save</button>
             </form>
         </section>
-        {{end}}
 
         <section id="expenses">
             <h2>Categories and Expenses</h2>
             {{range .Categories}}
-            <article>
+            <article id="category-{{.ID}}">
+                {{if eq .ID $.CategoryEditForm.ID}}
                 <header>
-                    <strong>{{.Name}}</strong>
-                    {{if .Description}}<br><small>{{.Description}}</small>{{end}}
+                    <form id="edit-category-form" class="category-header" action="/edit-category#category-{{.ID}}" method="POST">
+                        <input type="hidden" name="id" value="{{.ID}}">
+                        <div>
+                            <input name="name" type="text" aria-label="Category name" placeholder="Category name..." required maxlength="100" autofocus value="{{$.CategoryEditForm.Name}}" {{with $.CategoryEditForm.Errors.name}}aria-invalid="true" aria-describedby="edit-category-name-error"{{end}}>
+                            {{with $.CategoryEditForm.Errors.name}}<small id="edit-category-name-error">{{.}}</small>{{end}}
+                        </div>
+                        <div>
+                            <input name="description" type="text" aria-label="Category description" placeholder="Category description..." maxlength="500" value="{{$.CategoryEditForm.Description}}" {{with $.CategoryEditForm.Errors.description}}aria-invalid="true" aria-describedby="edit-category-description-error"{{end}}>
+                            {{with $.CategoryEditForm.Errors.description}}<small id="edit-category-description-error">{{.}}</small>{{end}}
+                        </div>
+                        <div class="actions">
+                            <button type="submit">Update</button>
+                            <a href="/#category-{{.ID}}" role="button" class="outline secondary" data-in-place>Cancel</a>
+                        </div>
+                    </form>
                 </header>
+                {{else}}
+                <header class="category-header">
+                    <div>
+                        <strong>{{.Name}}</strong>
+                        {{if .Description}}<br><small>{{.Description}}</small>{{end}}
+                    </div>
+                    <div class="actions">
+                        <a href="/edit-category?id={{.ID}}#category-{{.ID}}" role="button" class="outline secondary" data-in-place aria-label="Edit category {{.Name}}">Edit</a>
+                        {{if not .IsDefault}}
+                        <form action="/delete-category" method="POST" data-confirm="{{if .ItemCount}}Move {{.ItemCount}} expense{{if ne .ItemCount 1}}s{{end}} from all months to &quot;{{$.DefaultCategory}}&quot; and delete{{else}}Delete{{end}} &quot;{{.Name}}&quot;? This cannot be undone." onsubmit="return confirm(this.dataset.confirm)">
+                            <input type="hidden" name="id" value="{{.ID}}">
+                            <button type="submit" class="outline secondary" aria-label="Delete category {{.Name}}">Delete</button>
+                        </form>
+                        {{end}}
+                    </div>
+                </header>
+                {{end}}
                 {{if .Items}}
                 <div class="overflow-auto">
                     <table role="table">
@@ -419,8 +462,6 @@
                 <p>No expenses yet.</p>
                 {{end}}
             </article>
-            {{else}}
-            <p>No categories yet.</p>
             {{end}}
         </section>
 
@@ -496,7 +537,7 @@ Nothing recorded{{end}}</title>
                             <td>{{if gt .Budget 0.0}}${{printf "%.2f" .Budget}}{{else}}None{{end}}</td>
                             <td>${{printf "%.2f" .Spent}}</td>
                             <td>${{printf "%.2f" .Surplus}}</td>
-                            <td>${{printf "%.2f" .Deficit}}</td>
+                            <td>{{if gt .Budget 0.0}}${{printf "%.2f" .Deficit}}{{else}}–{{end}}</td>
                         </tr>
                         {{end}}{{end}}
                     </tbody>
@@ -525,6 +566,11 @@ Nothing recorded{{end}}</title>
             for (const id of ["expenses", "month-total", "history"]) {
                 document.getElementById(id).replaceWith(page.getElementById(id));
             }
+            // Only the options, so a renamed category shows up without losing the choice made here.
+            const select = document.getElementById("expense-category");
+            const chosen = select.value;
+            select.replaceChildren(...page.getElementById("expense-category").options);
+            select.value = chosen;
             const row = document.querySelector(new URL(url, location.href).hash);
             const target = row?.querySelector("[aria-invalid]") ?? row?.querySelector("[name=name]") ?? row?.querySelector("a");
             target?.focus();
@@ -542,7 +588,7 @@ Nothing recorded{{end}}</title>
         document.addEventListener("submit", (event) => {
             const form = event.target;
             // Not form.id: the hidden field named "id" shadows that property.
-            if (!form.matches("#edit-form")) {
+            if (!form.matches("#edit-form, #edit-category-form")) {
                 return;
             }
             event.preventDefault();
