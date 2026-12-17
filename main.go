@@ -1207,15 +1207,17 @@ func main() {
 	}
 	defer db.Close()
 
-	http.HandleFunc("/", homeHandler)
-	http.HandleFunc("/static/", staticHandler)
-	http.HandleFunc("/add-category", addCategoryHandler)
-	http.HandleFunc("/edit-category", editCategoryHandler)
-	http.HandleFunc("/delete-category", deleteCategoryHandler)
-	http.HandleFunc("/add-expense-item", addExpenseItemHandler)
-	http.HandleFunc("/edit-expense-item", editExpenseItemHandler)
-	http.HandleFunc("/delete-expense-item", deleteExpenseItemHandler)
-	http.HandleFunc("/set-budget", setBudgetHandler)
+	mux := http.NewServeMux()
+
+	mux.HandleFunc("/", homeHandler)
+	mux.HandleFunc("/static/", staticHandler)
+	mux.HandleFunc("/add-category", addCategoryHandler)
+	mux.HandleFunc("/edit-category", editCategoryHandler)
+	mux.HandleFunc("/delete-category", deleteCategoryHandler)
+	mux.HandleFunc("/add-expense-item", addExpenseItemHandler)
+	mux.HandleFunc("/edit-expense-item", editExpenseItemHandler)
+	mux.HandleFunc("/delete-expense-item", deleteExpenseItemHandler)
+	mux.HandleFunc("/set-budget", setBudgetHandler)
 	log.Println("Server running on http://127.0.0.1:8080")
-	log.Fatal(http.ListenAndServe("127.0.0.1:8080", nil))
+	log.Fatal(http.ListenAndServe("127.0.0.1:8080", http.NewCrossOriginProtection().Handler(mux)))
 }
