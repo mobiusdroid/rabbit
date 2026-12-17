@@ -108,6 +108,7 @@ type BudgetForm struct {
 type HomePage struct {
 	Categories   []Category
 	MonthTotal   float64
+	CurrentMonth string
 	Budget       sql.NullFloat64
 	Remaining    float64
 	BudgetForm   BudgetForm
@@ -150,6 +151,8 @@ func renderHome(w http.ResponseWriter, status int, page HomePage) {
 	for _, c := range categories {
 		page.MonthTotal += c.Total
 	}
+
+	page.CurrentMonth = currentMonthWord()
 
 	page.Budget, err = loadBudget(currentMonth())
 	if err != nil {
@@ -237,6 +240,12 @@ func loadCategoriesWithItems() ([]Category, error) {
 // monthly_budget table.
 func currentMonth() string {
 	return time.Now().Format("2006-01")
+}
+
+// currentMonthWord returns the current local month as January 2006, for displaying
+// a prettier date in the template.
+func currentMonthWord() string {
+	return time.Now().Format("January 2006")
 }
 
 // loadBudget returns the budget for month, given as YYYY-MM. The result is
