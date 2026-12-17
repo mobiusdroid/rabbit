@@ -1216,6 +1216,6 @@ func main() {
 	http.HandleFunc("/edit-expense-item", editExpenseItemHandler)
 	http.HandleFunc("/delete-expense-item", deleteExpenseItemHandler)
 	http.HandleFunc("/set-budget", setBudgetHandler)
-	log.Println("Server running on http://localhost:8080")
-	log.Fatal(http.ListenAndServe(":8080", nil))
+	log.Println("Server running on http://127.0.0.1:8080")
+	log.Fatal(http.ListenAndServe("127.0.0.1:8080", nil))
 }
