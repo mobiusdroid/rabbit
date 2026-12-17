@@ -1,6 +1,6 @@
 # Architecture
 
-A single Go binary serves one HTML page and stores its data in SQLite (`notes.db`).
+A single Go binary serves one HTML page and stores its data in SQLite (`expenses.db`).
 
 `architecture_test.go` compares the diagram with the code. Every function, route,
 table and template must appear in both, so update the diagram when any of them change.

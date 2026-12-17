@@ -1155,7 +1155,7 @@ func openDB(path string) (*sql.DB, error) {
 // main opens the database and starts the web server.
 func main() {
 	var err error
-	db, err = openDB("notes.db")
+	db, err = openDB("expenses.db")
 	if err != nil {
 		log.Fatal(err)
 	}
