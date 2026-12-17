@@ -1,0 +1,357 @@
+:root {
+    --pico-spacing: 0.75rem;
+    --pico-typography-spacing-vertical: 0.75rem;
+    --pico-form-element-spacing-vertical: 0.4rem;
+    --pico-form-element-spacing-horizontal: 0.6rem;
+}
+/* Pico grows the root font up to 131% on wide screens, which oversizes everything.
+   Phones keep 100% because iOS zooms the page when focusing inputs under 16px. */
+@media (min-width: 576px) {
+    :root {
+        --pico-font-size: 87.5%;
+    }
+    main.container {
+        max-width: 900px;
+    }
+    button[type=submit] {
+        width: auto;
+    }
+}
+h1 {
+    --pico-font-size: 1.6rem;
+}
+h2 {
+    --pico-font-size: 1.25rem;
+}
+td {
+    overflow-wrap: anywhere;
+}
+@media (min-width: 576px) {
+    /* Each category is its own table, so auto layout would size columns differently in each. */
+    table {
+        table-layout: fixed;
+    }
+    th.date {
+        width: 15.5rem;
+    }
+    th.amount {
+        width: 8rem;
+    }
+    th.actions {
+        width: 10rem;
+    }
+}
+/* Three columns are too cramped on phones, so each row becomes a two-line list item.
+   The markup carries explicit table roles because changing display drops the implicit ones. */
+@media (max-width: 575.98px) {
+    table, tbody, tfoot {
+        display: block;
+    }
+    /* Clipped rather than display: none so screen readers still get the column names. */
+    thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+    tbody tr, tfoot tr {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        column-gap: 1rem;
+        padding: 0.5rem 0;
+        border-bottom: 1px solid var(--pico-muted-border-color);
+    }
+    tfoot tr {
+        border-bottom: 0;
+    }
+    tbody td, tfoot th, tfoot td {
+        padding: 0;
+        border: 0;
+    }
+    td.expense, td.amount {
+        grid-row: 1;
+    }
+    td.expense {
+        grid-column: 1;
+    }
+    td.amount {
+        grid-column: 2;
+    }
+    td.date {
+        grid-row: 2;
+        grid-column: 1;
+        align-self: center;
+        color: var(--pico-muted-color);
+        font-size: 0.875rem;
+    }
+    td.actions {
+        grid-row: 2;
+        grid-column: 2;
+    }
+}
+.actions {
+    text-align: right;
+    white-space: nowrap;
+}
+.actions form {
+    display: inline-block;
+    margin: 0;
+}
+.actions button, .actions a {
+    width: auto;
+    margin: 0;
+    padding: 0.2rem 0.6rem;
+    font-size: 0.875rem;
+}
+.category-header {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+    align-items: center;
+}
+.category-header > div:not(.actions) {
+    flex: 1 1 10rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+form.category-header, .category-header input, .category-header input + small {
+    margin: 0;
+}
+.amount {
+    text-align: right;
+    white-space: nowrap;
+}
+.editing td {
+    vertical-align: top;
+}
+.editing td :is(input, select) {
+    margin: 0 0 0.3rem;
+    padding: 0.2rem 0.4rem;
+    font-size: 0.875rem;
+    height: 2.2rem;
+}
+.editing td.amount {
+    white-space: normal;
+}
+.editing small {
+    margin: 0 0 0.3rem;
+}
+@media (max-width: 575.98px) {
+    tbody tr.editing, .editing td {
+        display: block;
+    }
+    /* iOS zooms the page when focusing inputs under 16px. */
+    .editing td :is(input, select) {
+        font-size: 1rem;
+        height: 2.6rem;
+    }
+}
+article {
+    box-shadow: none;
+    border: 1px solid var(--pico-muted-border-color);
+}
+.history {
+    --spent: #257de0;
+    --over: #ec4647;
+    --surplus: #bfe6c4;
+    --no-budget: #8a8a8a;
+    --series-0: #257de0;
+    --series-1: #f47230;
+    --series-2: #00b894;
+    --series-3: #f2a600;
+    --series-4: #ee7fac;
+    --series-5: #008a17;
+    --series-6: #6a4ce2;
+    --series-7: #ec4647;
+}
+@media (prefers-color-scheme: dark) {
+    .history {
+        --spent: #338ced;
+        --over: #eb6263;
+        --surplus: #24502d;
+        --series-0: #338ced;
+        --series-1: #e76624;
+        --series-2: #00a888;
+        --series-3: #d28e05;
+        --series-4: #e24d8b;
+        --series-5: #0aac23;
+        --series-6: #9887ef;
+        --series-7: #eb6263;
+    }
+}
+.chart {
+    display: flex;
+    margin-bottom: 1rem;
+}
+.chart .axis, .chart .plot, .chart .plot > svg {
+    height: 215px;
+}
+/* Pico hides SVG overflow, which would cut off marks left of each month's center. */
+.chart svg svg {
+    overflow: visible;
+}
+.chart .axis {
+    flex: none;
+    width: 3rem;
+}
+.chart .plot {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+}
+.chart .plot > svg {
+    width: 100%;
+}
+.chart .months {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    grid-template-columns: repeat(12, 1fr);
+}
+.chart .month {
+    position: relative;
+}
+.chart .month:is(:hover, :focus-visible) {
+    background: color-mix(in srgb, var(--pico-muted-color) 15%, transparent);
+}
+/* Not <title>: browsers close that popup when the mouse moves within a month and do
+   not show it again. Opacity, not display, keeps the text available to screen readers. */
+.chart .tip {
+    position: absolute;
+    z-index: 1;
+    top: 0;
+    left: calc(100% + 0.25rem);
+    width: max-content;
+    max-width: 16rem;
+    padding: 0.4rem 0.6rem;
+    border: 1px solid var(--pico-muted-border-color);
+    border-radius: var(--pico-border-radius);
+    background: var(--pico-background-color);
+    font-size: 0.8rem;
+    opacity: 0;
+    pointer-events: none;
+}
+/* Opens toward the middle so it never runs off the page. */
+.chart .month:nth-child(n + 7) .tip {
+    left: auto;
+    right: calc(100% + 0.25rem);
+}
+.chart .month:is(:hover, :focus-visible) .tip {
+    opacity: 1;
+}
+.chart .tip div {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    font-variant-numeric: tabular-nums;
+}
+.chart .tip span:first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+@media (max-width: 575.98px) {
+    .chart .tip {
+        max-width: 9rem;
+    }
+}
+.chart text {
+    fill: var(--pico-muted-color);
+    font-size: 11px;
+    text-anchor: middle;
+}
+.chart .axis text {
+    text-anchor: end;
+}
+.chart .grid-line {
+    stroke: var(--pico-muted-border-color);
+}
+.spent {
+    fill: var(--spent);
+    background: var(--spent);
+}
+.over {
+    fill: var(--over);
+    background: var(--over);
+}
+.surplus {
+    fill: var(--surplus);
+    background: var(--surplus);
+}
+.no-budget {
+    fill: var(--no-budget);
+    background: var(--no-budget);
+}
+.chart .budget-line {
+    stroke: var(--pico-color);
+    stroke-width: 2;
+}
+.legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+    font-size: 0.875rem;
+}
+:is(.legend, .tip) i {
+    display: inline-block;
+    width: 0.75rem;
+    height: 0.75rem;
+    margin-right: 0.4rem;
+    border-radius: 2px;
+}
+:is(.legend, .tip) .budget-key {
+    height: 2px;
+    vertical-align: middle;
+    background: var(--pico-color);
+}
+.series-0 { color: var(--series-0); }
+.series-1 { color: var(--series-1); }
+.series-2 { color: var(--series-2); }
+.series-3 { color: var(--series-3); }
+.series-4 { color: var(--series-4); }
+.series-5 { color: var(--series-5); }
+.series-6 { color: var(--series-6); }
+.series-7 { color: var(--series-7); }
+.series-8 { color: var(--no-budget); }
+.chart .trend {
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+}
+/* The ring keeps dots readable where they overlap. */
+.chart .trend-end {
+    fill: currentColor;
+    stroke: var(--pico-background-color);
+    stroke-width: 2;
+}
+.series-key {
+    background: currentColor;
+}
+/* These override the phone layout above: a table of short numbers still fits. */
+.history table {
+    display: table;
+    table-layout: auto;
+    font-size: 0.875rem;
+    font-variant-numeric: tabular-nums;
+}
+.history thead {
+    display: table-header-group;
+    position: static;
+    clip-path: none;
+}
+.history tbody {
+    display: table-row-group;
+}
+.history tr {
+    display: table-row;
+}
+.history :is(th, td) {
+    padding: 0.3rem 0.4rem;
+    border-bottom: 1px solid var(--pico-muted-border-color);
+    text-align: right;
+    white-space: nowrap;
+}
+.history :is(th, td):first-child {
+    text-align: left;
+}

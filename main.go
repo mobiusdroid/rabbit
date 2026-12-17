@@ -236,6 +236,14 @@ func homeHandler(w http.ResponseWriter, r *http.Request) {
 	renderHome(w, http.StatusOK, HomePage{Month: month})
 }
 
+// staticHandler writes the file in the static directory named by the path of r to w,
+// or a 404 response if there is none.
+func staticHandler(w http.ResponseWriter, r *http.Request) {
+	// Browsers would otherwise keep using an old stylesheet with a newer page.
+	w.Header().Set("Cache-Control", "no-cache")
+	http.StripPrefix("/static/", http.FileServer(http.Dir("static"))).ServeHTTP(w, r)
+}
+
 // renderHome loads the categories and budget into page and writes it to w with
 // the given HTTP status. Callers set the form fields of page to redisplay
 // rejected input. If loading or rendering fails, it writes a 500 response.
@@ -1200,6 +1208,7 @@ func main() {
 	defer db.Close()
 
 	http.HandleFunc("/", homeHandler)
+	http.HandleFunc("/static/", staticHandler)
 	http.HandleFunc("/add-category", addCategoryHandler)
 	http.HandleFunc("/edit-category", editCategoryHandler)
 	http.HandleFunc("/delete-category", deleteCategoryHandler)

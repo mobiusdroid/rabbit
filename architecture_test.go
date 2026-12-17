@@ -65,6 +65,11 @@ func TestArchitectureMatchesCode(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	static, err := filepath.Glob("static/*")
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	for _, tc := range []struct {
 		kind           string
 		code, diagrams []string
@@ -73,6 +78,7 @@ func TestArchitectureMatchesCode(t *testing.T) {
 		{"routes", matches(`HandleFunc\("([^"]+)"`, source.String()), matches(`"(?:GET|POST) (/[^"]*)"`, diagram)},
 		{"tables", matches(`CREATE TABLE IF NOT EXISTS (\w+)`, source.String()), matches(`"table (\w+)"`, diagram)},
 		{"templates", templates, matches(`(templates/[\w.-]+)`, diagram)},
+		{"static files", static, matches(`(static/[\w.-]+)`, diagram)},
 	} {
 		if len(tc.code) == 0 || !slices.Equal(tc.code, tc.diagrams) {
 			t.Errorf("%s differ:\n  code:    %v\n  diagram: %v", tc.kind, tc.code, tc.diagrams)

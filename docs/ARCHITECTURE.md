@@ -3,7 +3,7 @@
 A single Go binary serves one HTML page and stores its data in SQLite (`expenses.db`).
 
 `architecture_test.go` compares the diagram with the code. Every function, route,
-table and template must appear in both, so update the diagram when any of them change.
+table, template and static file must appear in both, so update the diagram when any of them change.
 
 ```mermaid
 flowchart TD
@@ -11,6 +11,7 @@ flowchart TD
     openDB --> addBalanceColumns["addBalanceColumns()"]
     openDB --> ensureDefaultCategory["ensureDefaultCategory()"]
     main --> home["GET /"]
+    main --> static["GET /static/"]
     main --> addCategory["POST /add-category"]
     main --> showEditCategory["GET /edit-category"]
     main --> saveEditCategory["POST /edit-category"]
@@ -22,6 +23,8 @@ flowchart TD
     main --> setBudget["POST /set-budget"]
 
     home --> homeHandler["homeHandler()"]
+    static --> staticHandler["staticHandler()"]
+    staticHandler --> style["static/style.css"]
     addCategory --> addCategoryHandler["addCategoryHandler()"]
     showEditCategory & saveEditCategory --> editCategoryHandler["editCategoryHandler()"]
     deleteCategoryRoute --> deleteCategoryHandler["deleteCategoryHandler()"]
@@ -62,6 +65,7 @@ flowchart TD
     newScale --> axisLabel["axisLabel()"]
     newHistoryChart --> barPath["barPath()"]
     renderHome --> index["templates/index.html"]
+    index -- "loads" --> static
     index --> formatTime["formatTime()"]
 
     openDB & loadCategoriesWithItems & loadCategoryTrends --> categories[("table categories")]

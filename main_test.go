@@ -654,6 +654,24 @@ func TestBudgetForUnknownMonthIsRefused(t *testing.T) {
 	}
 }
 
+// TestStylesheetIsServed checks the page links to a stylesheet that can be loaded.
+func TestStylesheetIsServed(t *testing.T) {
+	setupDB(t)
+	if !strings.Contains(getHome(), `<link rel="stylesheet" href="/static/style.css">`) {
+		t.Error("page does not link to the stylesheet")
+	}
+	for path, wantStatus := range map[string]int{"/static/style.css": http.StatusOK, "/static/missing.css": http.StatusNotFound} {
+		w := httptest.NewRecorder()
+		staticHandler(w, httptest.NewRequest(http.MethodGet, path, nil))
+		if w.Code != wantStatus {
+			t.Errorf("%s: got status %d, want %d", path, w.Code, wantStatus)
+		}
+		if got := w.Header().Get("Content-Type"); wantStatus == http.StatusOK && !strings.HasPrefix(got, "text/css") {
+			t.Errorf("%s: got type %s, want text/css", path, got)
+		}
+	}
+}
+
 // TestAxis checks the gridline spacing and labels from small to the largest amounts.
 func TestAxis(t *testing.T) {
 	for largest, want := range map[float64]string{
