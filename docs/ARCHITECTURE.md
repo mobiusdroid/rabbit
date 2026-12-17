@@ -8,6 +8,7 @@ table and template must appear in both, so update the diagram when any of them c
 ```mermaid
 flowchart TD
     main["main()"] --> openDB["openDB()"]
+    openDB --> addBalanceColumns["addBalanceColumns()"]
     main --> home["GET /"]
     main --> addCategory["POST /add-category"]
     main --> addExpense["POST /add-expense-item"]
@@ -44,8 +45,9 @@ flowchart TD
     openDB & loadCategoriesWithItems --> categories[("table categories")]
     openDB & loadCategoriesWithItems --> expenseItems[("table expense_items")]
     addCategoryHandler & newExpenseForm --> categories
-    addExpenseItemHandler & editExpenseItemHandler & loadExpenseForm & deleteExpenseItemHandler --> expenseItems
-    openDB & loadBudget & setBudgetHandler --> monthlyBudget[("table monthly_budget")]
+    addExpenseItemHandler & editExpenseItemHandler & deleteExpenseItemHandler & setBudgetHandler --> execAndUpdateBalances["execAndUpdateBalances()"]
+    loadExpenseForm & execAndUpdateBalances & addBalanceColumns --> expenseItems
+    openDB & loadBudget & execAndUpdateBalances & addBalanceColumns --> monthlyBudget[("table monthly_budget")]
 
     test["templates/test.html (unused)"]
 ```
@@ -55,6 +57,13 @@ flowchart TD
 `monthly_budget` holds one overall budget per month, keyed by `month` as `YYYY-MM` text in
 the server's local time. The server always uses the current month, so saving again
 replaces that month's amount and a new month starts without a budget.
+
+Each row also saves the month's `surplus` (budget left) and `deficit` (amount overspent).
+At most one is above zero, and both are zero when the budget is spent exactly. They are
+updated in the same transaction as every budget change and every added, edited or deleted
+expense. An expense counts towards the month it is dated, not the month it was entered, so
+a late entry corrects a past month. `openDB()` adds the columns to older databases and
+fills them in.
 
 ## Editing in place
 

@@ -246,6 +246,84 @@ func TestOtherMonthsBudgetIsIgnored(t *testing.T) {
 	}
 }
 
+// checkBalance reports an error unless month has the given surplus and deficit.
+func checkBalance(t *testing.T, step, month string, wantSurplus, wantDeficit float64) {
+	t.Helper()
+	var surplus, deficit float64
+	err := db.QueryRow("SELECT surplus, deficit FROM monthly_budget WHERE month = ?", month).Scan(&surplus, &deficit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if surplus != wantSurplus || deficit != wantDeficit {
+		t.Errorf("%s: got surplus %v and deficit %v for %s, want %v and %v", step, surplus, deficit, month, wantSurplus, wantDeficit)
+	}
+}
+
+// TestBalanceIsSaved checks every kind of change updates the surplus and deficit.
+func TestBalanceIsSaved(t *testing.T) {
+	setupDB(t)
+	month := currentMonth()
+	if _, err := db.Exec("INSERT INTO monthly_budget (month, amount) VALUES ('2000-01', 50)"); err != nil {
+		t.Fatal(err)
+	}
+	expense := func(id, month, amount string) url.Values {
+		return url.Values{
+			"id": {id}, "name": {"Gum"}, "timestamp": {month + "-01T00:00"}, "amount": {amount}, "category_id": {"1"},
+		}
+	}
+
+	post(addExpenseItemHandler, expense("", month, "0.1"))
+	post(setBudgetHandler, url.Values{"amount": {"0.3"}})
+	checkBalance(t, "set budget", month, 0.2, 0)
+	checkBalance(t, "set budget", "2000-01", 50, 0)
+
+	post(addExpenseItemHandler, expense("", month, "0.2"))
+	checkBalance(t, "spend exactly", month, 0, 0)
+
+	post(addExpenseItemHandler, expense("", month, "20"))
+	checkBalance(t, "overspend", month, 0, 20)
+
+	post(editExpenseItemHandler, expense("3", "2000-01", "60"))
+	checkBalance(t, "move to another month", month, 0, 0)
+	checkBalance(t, "move to another month", "2000-01", 0, 10)
+
+	post(deleteExpenseItemHandler, url.Values{"id": {"3"}})
+	checkBalance(t, "delete", "2000-01", 50, 0)
+
+	post(setBudgetHandler, url.Values{"amount": {"0.1"}})
+	checkBalance(t, "lower budget", month, 0, 0.2)
+}
+
+// TestOldDatabaseGainsBalances checks openDB upgrades a table without the columns.
+func TestOldDatabaseGainsBalances(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.db")
+	setupDB(t)
+	old, err := openDB(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := old.Exec(`
+		ALTER TABLE monthly_budget DROP COLUMN surplus;
+		ALTER TABLE monthly_budget DROP COLUMN deficit;
+		INSERT INTO monthly_budget (month, amount) VALUES ('2026-11', 10);
+		INSERT INTO expense_items (name, timestamp, amount) VALUES ('Lunch', '2026-11-28T12:48', 14.5);`); err != nil {
+		t.Fatal(err)
+	}
+	old.Close()
+
+	for _, step := range []string{"upgrade", "reopen"} {
+		conn, err := openDB(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		previous := db
+		db = conn
+		checkBalance(t, step, "2026-11", 0, 4.5)
+		db = previous
+		conn.Close()
+	}
+}
+
 // TestDeleteExpenseItem checks only the requested item is deleted.
 func TestDeleteExpenseItem(t *testing.T) {
 	for name, tc := range map[string]struct {

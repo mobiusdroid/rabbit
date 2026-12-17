@@ -33,6 +33,19 @@ const (
 // strconv.ParseFloat alone would also accept NaN, Inf, hex and exponents.
 var amountPattern = regexp.MustCompile(`^(\d+(\.\d{1,2})?|\.\d{1,2})$`)
 
+// Recomputing every month, rather than adjusting one, keeps the saved balances
+// right when an edit moves an expense from one month to another.
+const updateBalancesSQL = `
+	UPDATE monthly_budget
+	SET surplus = MAX(balances.balance, 0), deficit = MAX(-balances.balance, 0)
+	FROM (
+		SELECT b.id, ROUND(b.amount - COALESCE(SUM(e.amount), 0), 2) AS balance
+		FROM monthly_budget b
+		LEFT JOIN expense_items e ON substr(e.timestamp, 1, 7) = b.month
+		GROUP BY b.id
+	) AS balances
+	WHERE monthly_budget.id = balances.id`
+
 var db *sql.DB
 
 // Category is an expense category. Items and Total cover the current month only.
@@ -233,6 +246,25 @@ func loadBudget(month string) (sql.NullFloat64, error) {
 	return budget, err
 }
 
+// execAndUpdateBalances runs query, a write to expense_items or monthly_budget,
+// with args and then updates the surplus and deficit of every budgeted month.
+// If either step fails, neither is saved and the error is returned.
+func execAndUpdateBalances(query string, args ...any) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.Exec(query, args...); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(updateBalancesSQL); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // parsePostForm reads the size-limited form body of r and returns true on
 // success. If the body is malformed or too large, it writes an error response
 // to w and returns false.
@@ -407,7 +439,7 @@ func addExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	_, err = db.Exec("INSERT INTO expense_items (name, description, timestamp, amount, category_id) VALUES (?, ?, ?, ?, ?)",
+	err = execAndUpdateBalances("INSERT INTO expense_items (name, description, timestamp, amount, category_id) VALUES (?, ?, ?, ?, ?)",
 		form.Name, form.Description, form.Timestamp, form.Amount, form.CategoryID)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -475,7 +507,7 @@ func editExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	_, err = db.Exec("UPDATE expense_items SET name = ?, description = ?, timestamp = ?, amount = ?, category_id = ? WHERE id = ?",
+	err = execAndUpdateBalances("UPDATE expense_items SET name = ?, description = ?, timestamp = ?, amount = ?, category_id = ? WHERE id = ?",
 		form.Name, form.Description, form.Timestamp, form.Amount, form.CategoryID, id)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -503,7 +535,7 @@ func deleteExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// A missing row is not an error: a double click or stale tab already got its wish.
-	if _, err := db.Exec("DELETE FROM expense_items WHERE id = ?", id); err != nil {
+	if err := execAndUpdateBalances("DELETE FROM expense_items WHERE id = ?", id); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -530,7 +562,7 @@ func setBudgetHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	_, err := db.Exec(`INSERT INTO monthly_budget (month, amount) VALUES (?, ?)
+	err := execAndUpdateBalances(`INSERT INTO monthly_budget (month, amount) VALUES (?, ?)
 		ON CONFLICT (month) DO UPDATE SET amount = excluded.amount`,
 		currentMonth(), form.Amount)
 	if err != nil {
@@ -541,8 +573,30 @@ func setBudgetHandler(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
+// addBalanceColumns adds the surplus and deficit columns to the monthly_budget
+// table of conn if they are missing, and fills them in for every saved budget.
+// The error is non-nil if a query fails.
+func addBalanceColumns(conn *sql.DB) error {
+	for _, column := range []string{"surplus", "deficit"} {
+		var exists bool
+		err := conn.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('monthly_budget') WHERE name = ?)", column).Scan(&exists)
+		if err != nil {
+			return err
+		}
+		if exists {
+			continue
+		}
+		if _, err := conn.Exec("ALTER TABLE monthly_budget ADD COLUMN " + column + " DECIMAL(10, 2) NOT NULL DEFAULT 0"); err != nil {
+			return err
+		}
+	}
+	_, err := conn.Exec(updateBalancesSQL)
+	return err
+}
+
 // openDB opens the SQLite database at path, creating the file and any missing
-// tables, and returns the connection. The error is non-nil if either fails.
+// tables or columns, and returns the connection. The error is non-nil if any
+// of this fails.
 func openDB(path string) (*sql.DB, error) {
 	conn, err := sql.Open("sqlite", path)
 	if err != nil {
@@ -568,8 +622,14 @@ func openDB(path string) (*sql.DB, error) {
 	CREATE TABLE IF NOT EXISTS monthly_budget (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		month TEXT UNIQUE NOT NULL,
-		amount DECIMAL(10, 2) NOT NULL
+		amount DECIMAL(10, 2) NOT NULL,
+		surplus DECIMAL(10, 2) NOT NULL DEFAULT 0,
+		deficit DECIMAL(10, 2) NOT NULL DEFAULT 0
 	);`); err != nil {
+		conn.Close()
+		return nil, err
+	}
+	if err := addBalanceColumns(conn); err != nil {
 		conn.Close()
 		return nil, err
 	}
