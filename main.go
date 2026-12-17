@@ -8,6 +8,7 @@ import (
 	"html/template"
 	"log"
 	"math"
+	"net"
 	"net/http"
 	"regexp"
 	"slices"
@@ -1198,6 +1199,25 @@ func openDB(path string) (*sql.DB, error) {
 	return conn, nil
 }
 
+func allowLocalhostOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host := r.Host
+
+		// Strip the port if present (e.g., "localhost:8080" -> "localhost")
+		if h, _, err := net.SplitHostPort(host); err == nil {
+			host = h
+		}
+
+		// Case-insensitive check against allowed hosts
+		switch strings.ToLower(host) {
+		case "localhost", "127.0.0.1":
+			next.ServeHTTP(w, r)
+		default:
+			http.Error(w, "Forbidden: invalid host", http.StatusForbidden)
+		}
+	})
+}
+
 // main opens the database and starts the web server.
 func main() {
 	var err error
@@ -1218,6 +1238,10 @@ func main() {
 	mux.HandleFunc("/edit-expense-item", editExpenseItemHandler)
 	mux.HandleFunc("/delete-expense-item", deleteExpenseItemHandler)
 	mux.HandleFunc("/set-budget", setBudgetHandler)
+
+	cop := http.NewCrossOriginProtection()
+	handler := allowLocalhostOnly(cop.Handler(mux))
+
 	log.Println("Server running on http://127.0.0.1:8080")
-	log.Fatal(http.ListenAndServe("127.0.0.1:8080", http.NewCrossOriginProtection().Handler(mux)))
+	log.Fatal(http.ListenAndServe("127.0.0.1:8080", handler))
 }
