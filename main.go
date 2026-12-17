@@ -10,6 +10,7 @@ import (
 	"math"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -33,6 +34,8 @@ const (
 	defaultCategorySlug = "uncategorized"
 
 	historyMonths = 12
+	// Colors get hard to tell apart beyond this many lines.
+	maxTrendLines = 8
 	// Vertical positions in the chart, in pixels. Horizontal ones are percentages, so
 	// the chart fits any screen without shrinking its text.
 	chartTop    = 10.0
@@ -119,19 +122,27 @@ type BudgetForm struct {
 	Errors FormErrors
 }
 
+// MonthSlot is the strip of a chart belonging to the month beginning at Start. X is
+// its left edge and Width its width, both in percent. ShowYear is true if the year
+// belongs under the month's name.
+type MonthSlot struct {
+	Start    time.Time
+	X        float64
+	Width    float64
+	ShowYear bool
+}
+
 // HistoryMonth is one month of the spending chart. Recorded is false if the month
-// has no monthly_budget row, which leaves the amounts at 0. The remaining fields
-// place it in the chart: X is the left edge in percent, BudgetY is in pixels, and
+// has no monthly_budget row, which leaves the amounts at 0. BudgetY is in pixels, and
 // SpentPath, SurplusPath and OverPath are SVG paths, empty when there is nothing
 // to draw.
 type HistoryMonth struct {
-	Start       time.Time
+	MonthSlot
 	Recorded    bool
 	Budget      float64
 	Spent       float64
 	Surplus     float64
 	Deficit     float64
-	X           float64
 	BudgetY     float64
 	SpentPath   string
 	SurplusPath string
@@ -146,9 +157,36 @@ type ChartTick struct {
 
 // HistoryChart is the spending chart. Ticks is empty if there is nothing to plot.
 type HistoryChart struct {
-	Months    []HistoryMonth
-	Ticks     []ChartTick
-	SlotWidth float64
+	Months []HistoryMonth
+	Ticks  []ChartTick
+}
+
+// TrendSegment is a straight piece of a line. X positions are in percent and Y
+// positions in pixels.
+type TrendSegment struct {
+	X1, Y1, X2, Y2 float64
+}
+
+// CategoryTrend is one category's line. Spent has an amount for every month of the
+// chart and Total is their sum. Color numbers the line's color, and EndX and EndY
+// place the dot at its latest month.
+type CategoryTrend struct {
+	Name     string
+	Spent    []float64
+	Total    float64
+	Color    int
+	Segments []TrendSegment
+	EndX     float64
+	EndY     float64
+}
+
+// TrendChart is the spending by category chart. First is the index of the month
+// where the lines start. Ticks is empty if there is nothing to plot.
+type TrendChart struct {
+	Months     []MonthSlot
+	First      int
+	Categories []CategoryTrend
+	Ticks      []ChartTick
 }
 
 // HomePage is the data rendered by templates/index.html. Budget is invalid when
@@ -167,6 +205,7 @@ type HomePage struct {
 	ExpenseForm  ExpenseForm
 	EditForm     ExpenseForm
 	History      HistoryChart
+	Trends       TrendChart
 
 	CategoryEditForm CategoryForm
 	DefaultCategory  string
@@ -225,12 +264,20 @@ func renderHome(w http.ResponseWriter, status int, page HomePage) {
 		}
 	}
 
-	months, err := loadHistory(time.Now())
+	slots := monthSlots(time.Now())
+	months, err := loadHistory(slots)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	page.History = newHistoryChart(months)
+
+	trends, first, err := loadCategoryTrends(slots)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	page.Trends = newTrendChart(slots, limitTrends(trends), first)
 
 	funcMap := template.FuncMap{
 		"prettyDate": formatTime,
@@ -326,19 +373,36 @@ func loadBudget(month string) (sql.NullFloat64, error) {
 	return budget, err
 }
 
-// loadHistory returns the historyMonths months ending with the one containing now,
-// oldest first, with their saved amounts. The error is non-nil if the query fails.
-func loadHistory(now time.Time) ([]HistoryMonth, error) {
-	months := make([]HistoryMonth, historyMonths)
+// monthSlots returns the historyMonths months ending with the one containing now,
+// oldest first, spread evenly across a chart.
+func monthSlots(now time.Time) []MonthSlot {
+	slots := make([]MonthSlot, historyMonths)
+	for i := range slots {
+		// Counted from the 1st because stepping back from the 31st can skip a month.
+		start := time.Date(now.Year(), now.Month()-time.Month(historyMonths-1-i), 1, 0, 0, 0, 0, time.UTC)
+		slots[i] = MonthSlot{
+			Start: start,
+			X:     float64(i) * 100 / historyMonths,
+			Width: 100.0 / historyMonths,
+			// A year on both the first month and the January beside it would overlap on phones.
+			ShowYear: start.Month() == time.January || i == 0 && start.Month() != time.December,
+		}
+	}
+	return slots
+}
+
+// loadHistory returns the months in slots with their saved amounts. The error is
+// non-nil if the query fails.
+func loadHistory(slots []MonthSlot) ([]HistoryMonth, error) {
+	months := make([]HistoryMonth, len(slots))
 	indexByMonth := map[string]int{}
 	for i := range months {
-		// Counted from the 1st because stepping back from the 31st can skip a month.
-		months[i].Start = time.Date(now.Year(), now.Month()-time.Month(historyMonths-1-i), 1, 0, 0, 0, 0, time.UTC)
+		months[i].MonthSlot = slots[i]
 		indexByMonth[months[i].Start.Format("2006-01")] = i
 	}
 
 	rows, err := db.Query("SELECT month, amount, surplus, deficit FROM monthly_budget WHERE month BETWEEN ? AND ?",
-		months[0].Start.Format("2006-01"), months[historyMonths-1].Start.Format("2006-01"))
+		months[0].Start.Format("2006-01"), months[len(months)-1].Start.Format("2006-01"))
 	if err != nil {
 		return nil, err
 	}
@@ -362,7 +426,7 @@ func loadHistory(now time.Time) ([]HistoryMonth, error) {
 // newHistoryChart returns a chart of months with every bar, budget line and
 // gridline positioned on a scale that fits the largest budget or total.
 func newHistoryChart(months []HistoryMonth) HistoryChart {
-	chart := HistoryChart{Months: months, SlotWidth: 100 / float64(len(months))}
+	chart := HistoryChart{Months: months}
 	var largest float64
 	for _, m := range months {
 		largest = max(largest, m.Budget, m.Spent)
@@ -371,17 +435,10 @@ func newHistoryChart(months []HistoryMonth) HistoryChart {
 		return chart
 	}
 
-	step := tickStep(largest)
-	tickCount := math.Ceil(largest / step)
-	y := func(amount float64) float64 {
-		return chartBottom - amount/(step*tickCount)*(chartBottom-chartTop)
-	}
-	for i := 0.0; i <= tickCount; i++ {
-		chart.Ticks = append(chart.Ticks, ChartTick{Y: y(i * step), Label: axisLabel(i * step)})
-	}
+	ticks, y := newScale(largest)
+	chart.Ticks = ticks
 	for i := range months {
 		m := &months[i]
-		m.X = float64(i) * chart.SlotWidth
 		m.BudgetY = y(m.Budget)
 		if m.Budget > 0 && m.Spent > m.Budget {
 			m.SpentPath = barPath(chartBottom, m.BudgetY, false)
@@ -397,6 +454,141 @@ func newHistoryChart(months []HistoryMonth) HistoryChart {
 		}
 	}
 	return chart
+}
+
+// loadCategoryTrends returns what was spent in each month of slots for every
+// category, oldest category first, and the index of the first month since expenses
+// were first recorded, or len(slots) if there are none. The error is non-nil if the
+// query fails.
+func loadCategoryTrends(slots []MonthSlot) ([]CategoryTrend, int, error) {
+	indexByMonth := map[string]int{}
+	for i, slot := range slots {
+		indexByMonth[slot.Start.Format("2006-01")] = i
+	}
+
+	rows, err := db.Query(`SELECT c.id, c.name, COALESCE(substr(e.timestamp, 1, 7), '') AS month, COALESCE(SUM(e.amount), 0)
+		FROM categories c
+		LEFT JOIN expense_items e ON e.category_id = c.id AND substr(e.timestamp, 1, 7) <= ?
+		GROUP BY c.id, month
+		ORDER BY c.id`, slots[len(slots)-1].Start.Format("2006-01"))
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	var trends []CategoryTrend
+	first, lastID := len(slots), 0
+	for rows.Next() {
+		var id int
+		var name, month string
+		var spent float64
+		if err := rows.Scan(&id, &name, &month, &spent); err != nil {
+			return nil, 0, err
+		}
+		if len(trends) == 0 || id != lastID {
+			trends = append(trends, CategoryTrend{Name: name, Spent: make([]float64, len(slots))})
+			lastID = id
+		}
+		if month == "" {
+			continue
+		}
+		i, ok := indexByMonth[month]
+		if !ok {
+			// Older than the chart, so its first month already counts as recorded.
+			first = 0
+			continue
+		}
+		first = min(first, i)
+		trend := &trends[len(trends)-1]
+		trend.Spent[i] = math.Round(spent*100) / 100
+		trend.Total += trend.Spent[i]
+	}
+	return trends, first, rows.Err()
+}
+
+// limitTrends colors trends and returns those with any spending. If there are more
+// than maxTrendLines, the smallest are combined into a single gray one at the end.
+func limitTrends(trends []CategoryTrend) []CategoryTrend {
+	// Colored by age, not by amount, so a category keeps its color as spending changes.
+	var others *CategoryTrend
+	if len(trends) > maxTrendLines {
+		totals := make([]float64, len(trends))
+		for i, trend := range trends {
+			totals[i] = trend.Total
+		}
+		slices.Sort(totals)
+		slices.Reverse(totals)
+		smallestKept := totals[maxTrendLines-2]
+
+		var kept []CategoryTrend
+		others = &CategoryTrend{Name: "All other categories", Color: maxTrendLines, Spent: make([]float64, len(trends[0].Spent))}
+		for _, trend := range trends {
+			if trend.Total >= smallestKept && len(kept) < maxTrendLines-1 {
+				kept = append(kept, trend)
+				continue
+			}
+			others.Total += trend.Total
+			for i, spent := range trend.Spent {
+				others.Spent[i] = math.Round((others.Spent[i]+spent)*100) / 100
+			}
+		}
+		trends = kept
+	}
+
+	var shown []CategoryTrend
+	for i, trend := range trends {
+		trend.Color = i
+		if trend.Total > 0 {
+			shown = append(shown, trend)
+		}
+	}
+	if others != nil && others.Total > 0 {
+		shown = append(shown, *others)
+	}
+	return shown
+}
+
+// newTrendChart returns a chart of trends over the months in slots, with every line
+// starting at the month with index first.
+func newTrendChart(slots []MonthSlot, trends []CategoryTrend, first int) TrendChart {
+	chart := TrendChart{Months: slots, First: first, Categories: trends}
+	var largest float64
+	for _, trend := range trends {
+		largest = max(largest, slices.Max(trend.Spent))
+	}
+	if largest == 0 {
+		return chart
+	}
+
+	ticks, y := newScale(largest)
+	chart.Ticks = ticks
+	x := func(i int) float64 {
+		return slots[i].X + slots[i].Width/2
+	}
+	last := len(slots) - 1
+	for i := range trends {
+		trend := &trends[i]
+		for j := first; j < last; j++ {
+			trend.Segments = append(trend.Segments, TrendSegment{X1: x(j), Y1: y(trend.Spent[j]), X2: x(j + 1), Y2: y(trend.Spent[j+1])})
+		}
+		trend.EndX, trend.EndY = x(last), y(trend.Spent[last])
+	}
+	return chart
+}
+
+// newScale returns the gridlines of a chart whose highest amount is largest, which
+// must be above 0, and a function converting an amount to its Y position.
+func newScale(largest float64) ([]ChartTick, func(float64) float64) {
+	step := tickStep(largest)
+	tickCount := math.Ceil(largest / step)
+	y := func(amount float64) float64 {
+		return chartBottom - amount/(step*tickCount)*(chartBottom-chartTop)
+	}
+	var ticks []ChartTick
+	for i := 0.0; i <= tickCount; i++ {
+		ticks = append(ticks, ChartTick{Y: y(i * step), Label: axisLabel(i * step)})
+	}
+	return ticks, y
 }
 
 // tickStep returns a round gap between gridlines, at least 1, that splits largest

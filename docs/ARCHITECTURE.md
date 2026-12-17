@@ -51,14 +51,19 @@ flowchart TD
     renderHome --> currentMonthWord["currentMonthWord()"]
     renderHome --> loadHistory["loadHistory()"]
     renderHome --> newHistoryChart["newHistoryChart()"]
-    newHistoryChart --> tickStep["tickStep()"]
-    newHistoryChart --> axisLabel["axisLabel()"]
+    renderHome --> monthSlots["monthSlots()"]
+    renderHome --> loadCategoryTrends["loadCategoryTrends()"]
+    renderHome --> limitTrends["limitTrends()"]
+    renderHome --> newTrendChart["newTrendChart()"]
+    newHistoryChart & newTrendChart --> newScale["newScale()"]
+    newScale --> tickStep["tickStep()"]
+    newScale --> axisLabel["axisLabel()"]
     newHistoryChart --> barPath["barPath()"]
     renderHome --> index["templates/index.html"]
     index --> formatTime["formatTime()"]
 
-    openDB & loadCategoriesWithItems --> categories[("table categories")]
-    openDB & loadCategoriesWithItems --> expenseItems[("table expense_items")]
+    openDB & loadCategoriesWithItems & loadCategoryTrends --> categories[("table categories")]
+    openDB & loadCategoriesWithItems & loadCategoryTrends --> expenseItems[("table expense_items")]
     addCategoryHandler & editCategoryHandler & loadCategoryForm & deleteCategory & ensureDefaultCategory & newExpenseForm --> categories
     deleteCategory -- "moves to default category" --> expenseItems
     addExpenseItemHandler & editExpenseItemHandler & deleteExpenseItemHandler & setBudgetHandler --> execAndUpdateBalances["execAndUpdateBalances()"]
@@ -90,15 +95,23 @@ expense. An expense counts towards the month it is dated, not the month it was e
 a late entry corrects a past month. `openDB()` adds the columns to older databases and
 fills them in.
 
-## Spending chart
+## Spending charts
 
-The chart at the bottom of the page covers the last 12 months, including the current one.
-It reads only `monthly_budget`, since a month's total is `amount - surplus + deficit`.
-Go works out the positions and the template draws them as inline SVG, so the chart needs
-no JavaScript or extra library. Money left under the budget is drawn in pale green and
-spending over it in red. A month with an `amount` of 0 is drawn in gray as having
+Both charts at the bottom of the page cover the last 12 months, including the current one.
+Go works out the positions and the template draws them as inline SVG, so they need no
+JavaScript or extra library. Each month has an HTML popup with its figures, shown by CSS
+while the month is hovered or focused.
+
+The first compares total spending with the budget. It reads only `monthly_budget`, since a
+month's total is `amount - surplus + deficit`. Money left under the budget is drawn in pale
+green and spending over it in red. A month with an `amount` of 0 is drawn in gray as having
 no budget, with a dash for its deficit in the table below the chart, and a month without a
 row is left empty.
+
+The second has a line per category and ignores budgets, so it reads `expense_items`. The
+lines start at the first month with any expense, so earlier months do not look like months
+of spending nothing. Categories without spending in the period are left out. With more than
+eight categories, the seven largest keep their own line and the rest share a gray one.
 
 ## Editing in place
 
@@ -107,7 +120,7 @@ category's heading as the form.
 
 `GET /edit-expense-item` returns the home page with that item's table row rendered as a
 form. A small script in `templates/index.html` fetches it and swaps in only the expense
-list, month total and chart, so the page does not reload. Without the script, the same links
+list, month total and charts, so the page does not reload. Without the script, the same links
 and form work through normal page loads.
 
 ## Input validation

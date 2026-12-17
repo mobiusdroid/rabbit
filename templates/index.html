@@ -159,24 +159,40 @@
             box-shadow: none;
             border: 1px solid var(--pico-muted-border-color);
         }
-        #history {
+        .history {
             --spent: #257de0;
             --over: #ec4647;
             --surplus: #bfe6c4;
             --no-budget: #8a8a8a;
+            --series-0: #257de0;
+            --series-1: #f47230;
+            --series-2: #00b894;
+            --series-3: #f2a600;
+            --series-4: #ee7fac;
+            --series-5: #008a17;
+            --series-6: #6a4ce2;
+            --series-7: #ec4647;
         }
         @media (prefers-color-scheme: dark) {
-            #history {
+            .history {
                 --spent: #338ced;
                 --over: #eb6263;
                 --surplus: #24502d;
+                --series-0: #338ced;
+                --series-1: #e76624;
+                --series-2: #00a888;
+                --series-3: #d28e05;
+                --series-4: #e24d8b;
+                --series-5: #0aac23;
+                --series-6: #9887ef;
+                --series-7: #eb6263;
             }
         }
         .chart {
             display: flex;
             margin-bottom: 1rem;
         }
-        .chart > svg {
+        .chart .axis, .chart .plot, .chart .plot > svg {
             height: 215px;
         }
         /* Pico hides SVG overflow, which would cut off marks left of each month's center. */
@@ -188,8 +204,65 @@
             width: 3rem;
         }
         .chart .plot {
+            position: relative;
             flex: 1;
             min-width: 0;
+        }
+        .chart .plot > svg {
+            width: 100%;
+        }
+        .chart .months {
+            position: absolute;
+            inset: 0;
+            display: grid;
+            grid-template-columns: repeat(12, 1fr);
+        }
+        .chart .month {
+            position: relative;
+        }
+        .chart .month:is(:hover, :focus-visible) {
+            background: color-mix(in srgb, var(--pico-muted-color) 15%, transparent);
+        }
+        /* Not <title>: browsers close that popup when the mouse moves within a month and do
+           not show it again. Opacity, not display, keeps the text available to screen readers. */
+        .chart .tip {
+            position: absolute;
+            z-index: 1;
+            top: 0;
+            left: calc(100% + 0.25rem);
+            width: max-content;
+            max-width: 16rem;
+            padding: 0.4rem 0.6rem;
+            border: 1px solid var(--pico-muted-border-color);
+            border-radius: var(--pico-border-radius);
+            background: var(--pico-background-color);
+            font-size: 0.8rem;
+            opacity: 0;
+            pointer-events: none;
+        }
+        /* Opens toward the middle so it never runs off the page. */
+        .chart .month:nth-child(n + 7) .tip {
+            left: auto;
+            right: calc(100% + 0.25rem);
+        }
+        .chart .month:is(:hover, :focus-visible) .tip {
+            opacity: 1;
+        }
+        .chart .tip div {
+            display: flex;
+            justify-content: space-between;
+            gap: 1rem;
+            font-variant-numeric: tabular-nums;
+        }
+        .chart .tip span:first-child {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        @media (max-width: 575.98px) {
+            .chart .tip {
+                max-width: 9rem;
+            }
         }
         .chart text {
             fill: var(--pico-muted-color);
@@ -201,13 +274,6 @@
         }
         .chart .grid-line {
             stroke: var(--pico-muted-border-color);
-        }
-        .chart .slot {
-            fill: transparent;
-        }
-        .chart g:hover > .slot {
-            fill: var(--pico-muted-border-color);
-            fill-opacity: 0.5;
         }
         .spent {
             fill: var(--spent);
@@ -235,43 +301,66 @@
             gap: 0.25rem 1rem;
             font-size: 0.875rem;
         }
-        .legend i {
+        :is(.legend, .tip) i {
             display: inline-block;
             width: 0.75rem;
             height: 0.75rem;
             margin-right: 0.4rem;
             border-radius: 2px;
         }
-        .legend .budget-key {
+        :is(.legend, .tip) .budget-key {
             height: 2px;
             vertical-align: middle;
             background: var(--pico-color);
         }
+        .series-0 { color: var(--series-0); }
+        .series-1 { color: var(--series-1); }
+        .series-2 { color: var(--series-2); }
+        .series-3 { color: var(--series-3); }
+        .series-4 { color: var(--series-4); }
+        .series-5 { color: var(--series-5); }
+        .series-6 { color: var(--series-6); }
+        .series-7 { color: var(--series-7); }
+        .series-8 { color: var(--no-budget); }
+        .chart .trend {
+            stroke: currentColor;
+            stroke-width: 2;
+            stroke-linecap: round;
+        }
+        /* The ring keeps dots readable where they overlap. */
+        .chart .trend-end {
+            fill: currentColor;
+            stroke: var(--pico-background-color);
+            stroke-width: 2;
+        }
+        .series-key {
+            background: currentColor;
+        }
         /* These override the phone layout above: a table of short numbers still fits. */
-        #history table {
+        .history table {
             display: table;
             table-layout: auto;
             font-size: 0.875rem;
             font-variant-numeric: tabular-nums;
         }
-        #history thead {
+        .history thead {
             display: table-header-group;
             position: static;
             clip-path: none;
         }
-        #history tbody {
+        .history tbody {
             display: table-row-group;
         }
-        #history tr {
+        .history tr {
             display: table-row;
         }
-        #history :is(th, td) {
+        .history :is(th, td) {
             padding: 0.3rem 0.4rem;
             border-bottom: 1px solid var(--pico-muted-border-color);
             text-align: right;
             white-space: nowrap;
         }
-        #history :is(th, td):first-child {
+        .history :is(th, td):first-child {
             text-align: left;
         }
     </style>
@@ -475,8 +564,8 @@
 
         <hr>
 
-        <section id="history">
-            <h2>Last 12 Months</h2>
+        <section id="history" class="history">
+            <h2>Last 12 Months by Budget</h2>
             {{with .History}}
             {{if .Ticks}}
             <div class="legend">
@@ -487,37 +576,47 @@
                 <span><i class="budget-key"></i>Budget</span>
             </div>
             <div class="chart">
-                <svg class="axis" aria-hidden="true">
-                    {{range .Ticks}}
-                    <text x="85%" y="{{.Y}}" dy="4">{{.Label}}</text>
-                    {{end}}
-                </svg>
-                <svg class="plot" role="img" aria-label="Monthly spending compared with budget. The table below has the same figures.">
-                    {{range .Ticks}}
-                    <line class="grid-line" x1="0" x2="100%" y1="{{.Y}}" y2="{{.Y}}"/>
-                    {{end}}
-                    {{range $i, $month := .Months}}
-                    <svg x="{{.X}}%" width="{{$.History.SlotWidth}}%">
-                        <g>
-                            <title>{{.Start.Format "January 2006"}}{{if .Recorded}}
-Spent: ${{printf "%.2f" .Spent}}
-{{if gt .Budget 0.0}}Budget: ${{printf "%.2f" .Budget}}
-{{if gt .Deficit 0.0}}Deficit: ${{printf "%.2f" .Deficit}}{{else}}Surplus: ${{printf "%.2f" .Surplus}}{{end}}{{else}}No budget set{{end}}{{else}}
-Nothing recorded{{end}}</title>
-                            <rect class="slot" width="100%" height="100%"/>
+                {{template "chart-axis" .Ticks}}
+                <div class="plot">
+                    <svg role="img" aria-label="Monthly spending compared with budget. The table below has the same figures.">
+                        {{template "chart-grid" .Ticks}}
+                        {{range $month := .Months}}
+                        <svg x="{{.X}}%" width="{{.Width}}%">
+                            {{template "month-label" .MonthSlot}}
                             <svg x="50%">
                                 {{with .SpentPath}}<path class="{{if gt $month.Budget 0.0}}spent{{else}}no-budget{{end}}" d="{{.}}"/>{{end}}
                                 {{with .SurplusPath}}<path class="surplus" d="{{.}}"/>{{end}}
                                 {{with .OverPath}}<path class="over" d="{{.}}"/>{{end}}
                                 {{if gt .Budget 0.0}}<line class="budget-line" x1="-11" x2="11" y1="{{.BudgetY}}" y2="{{.BudgetY}}"/>{{end}}
-                                <text y="196">{{.Start.Format "Jan"}}</text>
-                                {{/* A year on both the first slot and the January beside it would overlap on phones. */}}
-                                {{if or (eq .Start.Month 1) (and (eq $i 0) (ne .Start.Month 12))}}<text y="210">{{.Start.Year}}</text>{{end}}
                             </svg>
-                        </g>
+                        </svg>
+                        {{end}}
                     </svg>
-                    {{end}}
-                </svg>
+                    <div class="months" aria-hidden="true">
+                        {{range .Months}}
+                        <div class="month">
+                            <div class="tip">
+                                <strong>{{.Start.Format "January 2006"}}</strong>
+                                {{if .Recorded}}
+                                <div><span><i class="{{if gt .Budget 0.0}}spent{{else}}no-budget{{end}}"></i>Spent</span> <span>${{printf "%.2f" .Spent}}</span></div>
+                                {{if gt .Budget 0.0}}
+                                <div><span><i class="budget-key"></i>Budget</span> <span>${{printf "%.2f" .Budget}}</span></div>
+                                {{if gt .Deficit 0.0}}
+                                <div><span><i class="over"></i>Deficit</span> <span>${{printf "%.2f" .Deficit}}</span></div>
+                                {{else}}
+                                <div><span><i class="surplus"></i>Surplus</span> <span>${{printf "%.2f" .Surplus}}</span></div>
+                                {{end}}
+                                {{else}}
+                                <div>No budget set</div>
+                                {{end}}
+                                {{else}}
+                                <div>Nothing recorded</div>
+                                {{end}}
+                            </div>
+                        </div>
+                        {{end}}
+                    </div>
+                </div>
             </div>
             <div class="overflow-auto">
                 <table>
@@ -548,6 +647,57 @@ Nothing recorded{{end}}</title>
             {{end}}
             {{end}}
         </section>
+
+        <section id="category-history" class="history">
+            <h2>Last 12 Months by Category</h2>
+            {{with .Trends}}
+            {{if .Ticks}}
+            <div class="legend">
+                {{range .Categories}}
+                <span><i class="series-key series-{{.Color}}"></i>{{.Name}}</span>
+                {{end}}
+            </div>
+            <div class="chart">
+                {{template "chart-axis" .Ticks}}
+                <div class="plot" role="group" aria-label="Monthly spending in each category">
+                    <svg aria-hidden="true">
+                        {{template "chart-grid" .Ticks}}
+                        {{range .Months}}
+                        <svg x="{{.X}}%" width="{{.Width}}%">
+                            {{template "month-label" .}}
+                        </svg>
+                        {{end}}
+                        {{range .Categories}}
+                        <g class="series-{{.Color}}">
+                            {{range .Segments}}<line class="trend" x1="{{.X1}}%" y1="{{.Y1}}" x2="{{.X2}}%" y2="{{.Y2}}"/>{{end}}
+                            <circle class="trend-end" cx="{{.EndX}}%" cy="{{.EndY}}" r="5"/>
+                        </g>
+                        {{end}}
+                    </svg>
+                    <div class="months">
+                        {{range $i, $month := .Months}}
+                        {{/* Focusable because, unlike the chart above, no table repeats these figures. */}}
+                        <div class="month" tabindex="0">
+                            <div class="tip">
+                                <strong>{{.Start.Format "January 2006"}}</strong>
+                                {{if lt $i $.Trends.First}}
+                                <div>Nothing recorded</div>
+                                {{else}}
+                                {{range $.Trends.Categories}}
+                                <div><span><i class="series-key series-{{.Color}}"></i>{{.Name}}</span> <span>${{printf "%.2f" (index .Spent $i)}}</span></div>
+                                {{end}}
+                                {{end}}
+                            </div>
+                        </div>
+                        {{end}}
+                    </div>
+                </div>
+            </div>
+            {{else}}
+            <p>Nothing to show yet. Add an expense to start the chart.</p>
+            {{end}}
+            {{end}}
+        </section>
     </main>
     <script type="module">
         // Without this script the same links and form still work, but each step reloads
@@ -563,7 +713,7 @@ Nothing recorded{{end}}</title>
             if (!page.getElementById("expenses")) {
                 return fallback();
             }
-            for (const id of ["expenses", "month-total", "history"]) {
+            for (const id of ["expenses", "month-total", "history", "category-history"]) {
                 document.getElementById(id).replaceWith(page.getElementById(id));
             }
             // Only the options, so a renamed category shows up without losing the choice made here.
@@ -598,3 +748,15 @@ Nothing recorded{{end}}</title>
     </script>
 </body>
 </html>
+{{define "chart-axis"}}
+<svg class="axis" aria-hidden="true">
+    {{range .}}<text x="85%" y="{{.Y}}" dy="4">{{.Label}}</text>{{end}}
+</svg>
+{{end}}
+{{define "chart-grid"}}
+{{range .}}<line class="grid-line" x1="0" x2="100%" y1="{{.Y}}" y2="{{.Y}}"/>{{end}}
+{{end}}
+{{define "month-label"}}
+<text x="50%" y="196">{{.Start.Format "Jan"}}</text>
+{{if .ShowYear}}<text x="50%" y="210">{{.Start.Year}}</text>{{end}}
+{{end}}
