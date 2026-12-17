@@ -353,6 +353,94 @@ func TestOldDatabaseGainsBalances(t *testing.T) {
 	}
 }
 
+// TestLoadHistory checks the 12 month range and the totals, across a year boundary.
+func TestLoadHistory(t *testing.T) {
+	setupDB(t)
+	if _, err := db.Exec(`INSERT INTO monthly_budget (month, amount, surplus, deficit) VALUES
+		('2025-03', 1, 0, 0), ('2025-04', 100, 25.5, 0), ('2026-03', 100, 0, 20), ('2026-04', 1, 0, 0)`); err != nil {
+		t.Fatal(err)
+	}
+	months, err := loadHistory(time.Date(2026, 3, 31, 12, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(months) != 12 {
+		t.Fatalf("got %d months, want 12", len(months))
+	}
+	for i, m := range months {
+		if want := time.Date(2025, time.Month(4+i), 1, 0, 0, 0, 0, time.UTC); !m.Start.Equal(want) {
+			t.Errorf("month %d starts %v, want %v", i, m.Start, want)
+		}
+		if want := i == 0 || i == 11; m.Recorded != want {
+			t.Errorf("month %d: got recorded %v, want %v", i, m.Recorded, want)
+		}
+	}
+	if months[0].Spent != 74.5 || months[11].Spent != 120 {
+		t.Errorf("got totals %v and %v, want 74.5 and 120", months[0].Spent, months[11].Spent)
+	}
+}
+
+// TestNewHistoryChart checks which marks are drawn and that they share one scale.
+func TestNewHistoryChart(t *testing.T) {
+	chart := newHistoryChart([]HistoryMonth{
+		{},
+		{Budget: 100, Spent: 50},
+		{Budget: 250, Spent: 500},
+		{Spent: 20},
+		{Budget: 100},
+		{Budget: 100, Spent: 100},
+	})
+	if n := len(chart.Ticks); n != 6 || chart.Ticks[5].Label != "$500" || chart.Ticks[5].Y != chartTop || chart.Ticks[0].Y != chartBottom {
+		t.Errorf("got ticks %v, want $0 to $500 over the full height", chart.Ticks)
+	}
+	for i, want := range []struct{ spent, surplus, over bool }{
+		{false, false, false}, {true, true, false}, {true, false, true}, {true, false, false}, {false, true, false}, {true, false, false},
+	} {
+		m := chart.Months[i]
+		if (m.SpentPath != "") != want.spent || (m.SurplusPath != "") != want.surplus || (m.OverPath != "") != want.over {
+			t.Errorf("month %d: got paths %q, %q and %q", i, m.SpentPath, m.SurplusPath, m.OverPath)
+		}
+	}
+	if want := (chartTop + chartBottom) / 2; chart.Months[2].BudgetY != want {
+		t.Errorf("got budget line at %v, want %v", chart.Months[2].BudgetY, want)
+	}
+	if empty := newHistoryChart(make([]HistoryMonth, 12)); len(empty.Ticks) != 0 {
+		t.Errorf("got ticks %v for an empty chart, want none", empty.Ticks)
+	}
+}
+
+// TestAxis checks the gridline spacing and labels from small to the largest amounts.
+func TestAxis(t *testing.T) {
+	for largest, want := range map[float64]string{
+		0.3: "$1", 844.27: "$200", 5000: "$1000", 60000: "$20K", maxAmount: "$20M",
+	} {
+		if got := axisLabel(tickStep(largest)); got != want {
+			t.Errorf("largest %v: got step %s, want %s", largest, got, want)
+		}
+	}
+}
+
+// TestHistoryIsShown checks the chart appears on the page once there is data.
+func TestHistoryIsShown(t *testing.T) {
+	setupDB(t)
+	if home := getHome(); !strings.Contains(home, "Nothing to show yet") || strings.Contains(home, `class="plot"`) {
+		t.Error("empty page should show a message instead of the chart")
+	}
+	post(addExpenseItemHandler, url.Values{
+		"name": {"Gum"}, "timestamp": {currentMonth() + "-01T00:00"}, "amount": {"30"}, "category_id": {"1"},
+	})
+	if home := getHome(); !strings.Contains(home, `<path class="no-budget"`) || strings.Contains(home, `class="budget-line"`) {
+		t.Error("a month without a budget should have a gray bar and no budget line")
+	}
+	post(setBudgetHandler, url.Values{"amount": {"20"}})
+	home := getHome()
+	for _, want := range []string{`<path class="spent"`, `<path class="over"`, `class="budget-line"`, "Deficit: $10.00"} {
+		if !strings.Contains(home, want) {
+			t.Errorf("page is missing %s", want)
+		}
+	}
+}
+
 // TestDeleteExpenseItem checks only the requested item is deleted.
 func TestDeleteExpenseItem(t *testing.T) {
 	for name, tc := range map[string]struct {

@@ -39,6 +39,12 @@ flowchart TD
     renderHome --> loadCategoriesWithItems["loadCategoriesWithItems()"]
     renderHome --> loadBudget["loadBudget()"]
     renderHome & setBudgetHandler --> currentMonth["currentMonth()"]
+    renderHome --> currentMonthWord["currentMonthWord()"]
+    renderHome --> loadHistory["loadHistory()"]
+    renderHome --> newHistoryChart["newHistoryChart()"]
+    newHistoryChart --> tickStep["tickStep()"]
+    newHistoryChart --> axisLabel["axisLabel()"]
+    newHistoryChart --> barPath["barPath()"]
     renderHome --> index["templates/index.html"]
     index --> formatTime["formatTime()"]
 
@@ -47,7 +53,7 @@ flowchart TD
     addCategoryHandler & newExpenseForm --> categories
     addExpenseItemHandler & editExpenseItemHandler & deleteExpenseItemHandler & setBudgetHandler --> execAndUpdateBalances["execAndUpdateBalances()"]
     loadExpenseForm & execAndUpdateBalances & addBalanceColumns --> expenseItems
-    openDB & loadBudget & execAndUpdateBalances & addBalanceColumns --> monthlyBudget[("table monthly_budget")]
+    openDB & loadBudget & loadHistory & execAndUpdateBalances & addBalanceColumns --> monthlyBudget[("table monthly_budget")]
 
     test["templates/test.html (unused)"]
 ```
@@ -67,11 +73,20 @@ expense. An expense counts towards the month it is dated, not the month it was e
 a late entry corrects a past month. `openDB()` adds the columns to older databases and
 fills them in.
 
+## Spending chart
+
+The chart at the bottom of the page covers the last 12 months, including the current one.
+It reads only `monthly_budget`, since a month's total is `amount - surplus + deficit`.
+Go works out the positions and the template draws them as inline SVG, so the chart needs
+no JavaScript or extra library. Money left under the budget is drawn in pale green and
+spending over it in red. A month with an `amount` of 0 is drawn in gray as having
+no budget, and a month without a row is left empty.
+
 ## Editing in place
 
 `GET /edit-expense-item` returns the home page with that item's table row rendered as a
 form. A small script in `templates/index.html` fetches it and swaps in only the expense
-list and month total, so the page does not reload. Without the script, the same links
+list, month total and chart, so the page does not reload. Without the script, the same links
 and form work through normal page loads.
 
 ## Input validation

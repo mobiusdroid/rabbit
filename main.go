@@ -28,6 +28,12 @@ const (
 	minYear      = 2000
 	maxYear      = 2099
 	maxFormBytes = 64 << 10
+
+	historyMonths = 12
+	// Vertical positions in the chart, in pixels. Horizontal ones are percentages, so
+	// the chart fits any screen without shrinking its text.
+	chartTop    = 10.0
+	chartBottom = 180.0
 )
 
 // strconv.ParseFloat alone would also accept NaN, Inf, hex and exponents.
@@ -102,6 +108,38 @@ type BudgetForm struct {
 	Errors FormErrors
 }
 
+// HistoryMonth is one month of the spending chart. Recorded is false if the month
+// has no monthly_budget row, which leaves the amounts at 0. The remaining fields
+// place it in the chart: X is the left edge in percent, BudgetY is in pixels, and
+// SpentPath, SurplusPath and OverPath are SVG paths, empty when there is nothing
+// to draw.
+type HistoryMonth struct {
+	Start       time.Time
+	Recorded    bool
+	Budget      float64
+	Spent       float64
+	Surplus     float64
+	Deficit     float64
+	X           float64
+	BudgetY     float64
+	SpentPath   string
+	SurplusPath string
+	OverPath    string
+}
+
+// ChartTick is a labelled horizontal gridline, Y pixels from the top of the chart.
+type ChartTick struct {
+	Y     float64
+	Label string
+}
+
+// HistoryChart is the spending chart. Ticks is empty if there is nothing to plot.
+type HistoryChart struct {
+	Months    []HistoryMonth
+	Ticks     []ChartTick
+	SlotWidth float64
+}
+
 // HomePage is the data rendered by templates/index.html. Budget is invalid when
 // the current month has neither a budget nor expenses, and Remaining is negative when overspent.
 // EditForm replaces the table row of the item it edits, if its ID is set.
@@ -115,6 +153,7 @@ type HomePage struct {
 	CategoryForm CategoryForm
 	ExpenseForm  ExpenseForm
 	EditForm     ExpenseForm
+	History      HistoryChart
 }
 
 // formatTime converts ts, an RFC 3339 timestamp, to a readable date. It returns
@@ -166,6 +205,13 @@ func renderHome(w http.ResponseWriter, status int, page HomePage) {
 			page.BudgetForm.Amount = fmt.Sprintf("%.2f", page.Budget.Float64)
 		}
 	}
+
+	months, err := loadHistory(time.Now())
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	page.History = newHistoryChart(months)
 
 	funcMap := template.FuncMap{
 		"prettyDate": formatTime,
@@ -257,6 +303,116 @@ func loadBudget(month string) (sql.NullFloat64, error) {
 		return budget, nil
 	}
 	return budget, err
+}
+
+// loadHistory returns the historyMonths months ending with the one containing now,
+// oldest first, with their saved amounts. The error is non-nil if the query fails.
+func loadHistory(now time.Time) ([]HistoryMonth, error) {
+	months := make([]HistoryMonth, historyMonths)
+	indexByMonth := map[string]int{}
+	for i := range months {
+		// Counted from the 1st because stepping back from the 31st can skip a month.
+		months[i].Start = time.Date(now.Year(), now.Month()-time.Month(historyMonths-1-i), 1, 0, 0, 0, 0, time.UTC)
+		indexByMonth[months[i].Start.Format("2006-01")] = i
+	}
+
+	rows, err := db.Query("SELECT month, amount, surplus, deficit FROM monthly_budget WHERE month BETWEEN ? AND ?",
+		months[0].Start.Format("2006-01"), months[historyMonths-1].Start.Format("2006-01"))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var month string
+		var budget, surplus, deficit float64
+		if err := rows.Scan(&month, &budget, &surplus, &deficit); err != nil {
+			return nil, err
+		}
+		if i, ok := indexByMonth[month]; ok {
+			m := &months[i]
+			m.Recorded, m.Budget, m.Surplus, m.Deficit = true, budget, surplus, deficit
+			m.Spent = math.Round((budget-surplus+deficit)*100) / 100
+		}
+	}
+	return months, rows.Err()
+}
+
+// newHistoryChart returns a chart of months with every bar, budget line and
+// gridline positioned on a scale that fits the largest budget or total.
+func newHistoryChart(months []HistoryMonth) HistoryChart {
+	chart := HistoryChart{Months: months, SlotWidth: 100 / float64(len(months))}
+	var largest float64
+	for _, m := range months {
+		largest = max(largest, m.Budget, m.Spent)
+	}
+	if largest == 0 {
+		return chart
+	}
+
+	step := tickStep(largest)
+	tickCount := math.Ceil(largest / step)
+	y := func(amount float64) float64 {
+		return chartBottom - amount/(step*tickCount)*(chartBottom-chartTop)
+	}
+	for i := 0.0; i <= tickCount; i++ {
+		chart.Ticks = append(chart.Ticks, ChartTick{Y: y(i * step), Label: axisLabel(i * step)})
+	}
+	for i := range months {
+		m := &months[i]
+		m.X = float64(i) * chart.SlotWidth
+		m.BudgetY = y(m.Budget)
+		if m.Budget > 0 && m.Spent > m.Budget {
+			m.SpentPath = barPath(chartBottom, m.BudgetY, false)
+			m.OverPath = barPath(m.BudgetY, y(m.Spent), true)
+			continue
+		}
+		underBudget := m.Budget > m.Spent
+		if m.Spent > 0 {
+			m.SpentPath = barPath(chartBottom, y(m.Spent), !underBudget)
+		}
+		if underBudget {
+			m.SurplusPath = barPath(y(m.Spent), m.BudgetY, false)
+		}
+	}
+	return chart
+}
+
+// tickStep returns a round gap between gridlines, at least 1, that splits largest
+// into at most five parts.
+func tickStep(largest float64) float64 {
+	for magnitude := 1.0; ; magnitude *= 10 {
+		for _, multiple := range []float64{1, 2, 5} {
+			if step := multiple * magnitude; largest <= step*5 {
+				return step
+			}
+		}
+	}
+}
+
+// axisLabel returns amount, a whole number of dollars, as a short label such as
+// $500, $20K or $5M.
+func axisLabel(amount float64) string {
+	switch {
+	case amount >= 1e6:
+		return fmt.Sprintf("$%gM", amount/1e6)
+	case amount >= 1e4:
+		return fmt.Sprintf("$%gK", amount/1e3)
+	}
+	return fmt.Sprintf("$%.0f", amount)
+}
+
+// barPath returns an SVG path for a bar centered on x = 0 between the y positions
+// bottom and top. The upper corners are rounded if rounded is true.
+func barPath(bottom, top float64, rounded bool) string {
+	const halfWidth = 8.0
+	radius := 0.0
+	if rounded {
+		radius = min(4, bottom-top)
+	}
+	return fmt.Sprintf("M%.2f %.2fV%.2fQ%.2f %.2f %.2f %.2fH%.2fQ%.2f %.2f %.2f %.2fV%.2fZ",
+		-halfWidth, bottom, top+radius, -halfWidth, top, -halfWidth+radius, top,
+		halfWidth-radius, halfWidth, top, halfWidth, top+radius, bottom)
 }
 
 // execAndUpdateBalances runs query, a write to expense_items or monthly_budget,
