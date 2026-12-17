@@ -2,6 +2,7 @@ package main
 
 import (
 	"maps"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -669,6 +670,95 @@ func TestStylesheetIsServed(t *testing.T) {
 		if got := w.Header().Get("Content-Type"); wantStatus == http.StatusOK && !strings.HasPrefix(got, "text/css") {
 			t.Errorf("%s: got type %s, want text/css", path, got)
 		}
+	}
+}
+
+// TestServerIsLocalOnly checks the server cannot be reached from other devices.
+func TestServerIsLocalOnly(t *testing.T) {
+	host, _, err := net.SplitHostPort(listenAddress)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !net.ParseIP(host).IsLoopback() {
+		t.Errorf("listening on %q, want a loopback address", host)
+	}
+}
+
+// TestUnknownHostsAreRefused checks pages are only served under this computer's names.
+func TestUnknownHostsAreRefused(t *testing.T) {
+	setupDB(t)
+	for host, wantStatus := range map[string]int{
+		"localhost:8080":              http.StatusOK,
+		"127.0.0.1:8080":              http.StatusOK,
+		"LOCALHOST":                   http.StatusOK,
+		"evil.example":                http.StatusForbidden,
+		"evil.example:8080":           http.StatusForbidden,
+		"localhost.evil.example:8080": http.StatusForbidden,
+		"192.168.1.3:8080":            http.StatusForbidden,
+		"":                            http.StatusForbidden,
+	} {
+		for _, path := range []string{"/", "/static/style.css"} {
+			r := httptest.NewRequest(http.MethodGet, path, nil)
+			r.Host = host
+			w := httptest.NewRecorder()
+			newHandler().ServeHTTP(w, r)
+			if w.Code != wantStatus {
+				t.Errorf("host %q, %s: got status %d, want %d", host, path, w.Code, wantStatus)
+			}
+		}
+	}
+}
+
+// TestOtherSitesCannotSubmitForms checks that only the app's own pages can change data.
+func TestOtherSitesCannotSubmitForms(t *testing.T) {
+	for name, tc := range map[string]struct {
+		origin, fetchSite string
+		allowed           bool
+	}{
+		"own page":                {"http://localhost:8080", "same-origin", true},
+		"own page, old browser":   {"http://localhost:8080", "", true},
+		"other site":              {"https://evil.example", "cross-site", false},
+		"other site, old browser": {"https://evil.example", "", false},
+		"hidden origin":           {"null", "", false},
+		"other local app":         {"http://localhost:3000", "same-site", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			setupDB(t)
+			submit := func(path string, values url.Values) int {
+				r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(values.Encode()))
+				r.Host = "localhost:8080"
+				r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+				r.Header.Set("Origin", tc.origin)
+				if tc.fetchSite != "" {
+					r.Header.Set("Sec-Fetch-Site", tc.fetchSite)
+				}
+				w := httptest.NewRecorder()
+				newHandler().ServeHTTP(w, r)
+				return w.Code
+			}
+
+			wantStatus, wantRows := http.StatusForbidden, 2
+			if tc.allowed {
+				wantStatus, wantRows = http.StatusSeeOther, 3
+			}
+			if got := submit("/add-category", url.Values{"name": {"Travel"}}); got != wantStatus {
+				t.Errorf("got status %d, want %d", got, wantStatus)
+			}
+			if n := countRows(t, "categories"); n != wantRows {
+				t.Errorf("got %d categories, want %d", n, wantRows)
+			}
+			if tc.allowed {
+				return
+			}
+			for _, path := range []string{
+				"/edit-category", "/delete-category", "/add-expense-item",
+				"/edit-expense-item", "/delete-expense-item", "/set-budget",
+			} {
+				if got := submit(path, url.Values{"id": {"2"}}); got != http.StatusForbidden {
+					t.Errorf("%s: got status %d, want %d", path, got, http.StatusForbidden)
+				}
+			}
+		})
 	}
 }
 

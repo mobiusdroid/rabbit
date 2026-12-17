@@ -22,6 +22,9 @@ import (
 )
 
 const (
+	// There is no login, so the app must not be reachable from other devices.
+	listenAddress = "127.0.0.1:8080"
+
 	maxNameLength        = 100
 	maxDescriptionLength = 500
 	// Matches the DECIMAL(10, 2) column, whose precision SQLite does not enforce.
@@ -1199,16 +1202,17 @@ func openDB(path string) (*sql.DB, error) {
 	return conn, nil
 }
 
+// allowLocalhostOnly returns a handler that passes requests addressed to localhost or
+// 127.0.0.1, on any port, to next and answers all others with status 403.
 func allowLocalhostOnly(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host := r.Host
-
-		// Strip the port if present (e.g., "localhost:8080" -> "localhost")
 		if h, _, err := net.SplitHostPort(host); err == nil {
 			host = h
 		}
 
-		// Case-insensitive check against allowed hosts
+		// A website can point its own domain at 127.0.0.1 (DNS rebinding), and browsers
+		// would then let it read this app's pages. The Host header still names that domain.
 		switch strings.ToLower(host) {
 		case "localhost", "127.0.0.1":
 			next.ServeHTTP(w, r)
@@ -1218,15 +1222,9 @@ func allowLocalhostOnly(next http.Handler) http.Handler {
 	})
 }
 
-// main opens the database and starts the web server.
-func main() {
-	var err error
-	db, err = openDB("expenses.db")
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer db.Close()
-
+// newHandler returns the handler for the whole app: every route, behind the checks
+// that keep other websites from reading or changing the data.
+func newHandler() http.Handler {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("/", homeHandler)
@@ -1239,9 +1237,18 @@ func main() {
 	mux.HandleFunc("/delete-expense-item", deleteExpenseItemHandler)
 	mux.HandleFunc("/set-budget", setBudgetHandler)
 
-	cop := http.NewCrossOriginProtection()
-	handler := allowLocalhostOnly(cop.Handler(mux))
+	return allowLocalhostOnly(http.NewCrossOriginProtection().Handler(mux))
+}
 
-	log.Println("Server running on http://127.0.0.1:8080")
-	log.Fatal(http.ListenAndServe("127.0.0.1:8080", handler))
+// main opens the database and starts the web server.
+func main() {
+	var err error
+	db, err = openDB("expenses.db")
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer db.Close()
+
+	log.Println("Server running on http://" + listenAddress)
+	log.Fatal(http.ListenAndServe(listenAddress, newHandler()))
 }

@@ -10,21 +10,24 @@ flowchart TD
     main["main()"] --> openDB["openDB()"]
     openDB --> addBalanceColumns["addBalanceColumns()"]
     openDB --> ensureDefaultCategory["ensureDefaultCategory()"]
-    main --> home["GET /"]
-    main --> static["GET /static/"]
-    main --> addCategory["POST /add-category"]
-    main --> showEditCategory["GET /edit-category"]
-    main --> saveEditCategory["POST /edit-category"]
-    main --> deleteCategoryRoute["POST /delete-category"]
-    main --> addExpense["POST /add-expense-item"]
-    main --> showEdit["GET /edit-expense-item"]
-    main --> saveEdit["POST /edit-expense-item"]
-    main --> deleteExpense["POST /delete-expense-item"]
-    main --> setBudget["POST /set-budget"]
+    main --> newHandler["newHandler()"]
+    newHandler --> allowLocalhostOnly["allowLocalhostOnly()"]
+    allowLocalhostOnly --> home["GET /"]
+    allowLocalhostOnly --> static["GET /static/"]
+    allowLocalhostOnly --> addCategory["POST /add-category"]
+    allowLocalhostOnly --> showEditCategory["GET /edit-category"]
+    allowLocalhostOnly --> saveEditCategory["POST /edit-category"]
+    allowLocalhostOnly --> deleteCategoryRoute["POST /delete-category"]
+    allowLocalhostOnly --> addExpense["POST /add-expense-item"]
+    allowLocalhostOnly --> showEdit["GET /edit-expense-item"]
+    allowLocalhostOnly --> saveEdit["POST /edit-expense-item"]
+    allowLocalhostOnly --> deleteExpense["POST /delete-expense-item"]
+    allowLocalhostOnly --> setBudget["POST /set-budget"]
 
     home --> homeHandler["homeHandler()"]
     static --> staticHandler["staticHandler()"]
     staticHandler --> style["static/style.css"]
+    staticHandler --> pico["static/pico.min.css"]
     addCategory --> addCategoryHandler["addCategoryHandler()"]
     showEditCategory & saveEditCategory --> editCategoryHandler["editCategoryHandler()"]
     deleteCategoryRoute --> deleteCategoryHandler["deleteCategoryHandler()"]
@@ -78,6 +81,18 @@ flowchart TD
 
     test["templates/test.html (unused)"]
 ```
+
+## Who can connect
+
+There is no login, so three checks keep the data private to this computer:
+
+- The server listens on `127.0.0.1` only, so other devices on the network cannot connect.
+- `allowLocalhostOnly()` refuses requests addressed to any other host name. Otherwise a
+  website could point its own domain at this computer and read the pages (DNS rebinding).
+- Go's `http.CrossOriginProtection` refuses form submissions coming from other websites.
+
+`newHandler()` puts the last two in front of every route. Cross-origin protection lets every
+GET through, so a GET must never change data.
 
 ## Choosing a month
 
