@@ -762,6 +762,34 @@ func TestOtherSitesCannotSubmitForms(t *testing.T) {
 	}
 }
 
+// TestUploadsAreRefused checks that no route accepts a body other than a plain form.
+func TestUploadsAreRefused(t *testing.T) {
+	setupDB(t)
+	const upload = "--x\r\nContent-Disposition: form-data; name=\"name\"; filename=\"a.txt\"\r\n\r\nhello\r\n--x--\r\n"
+	for _, contentType := range []string{"multipart/form-data; boundary=x", "application/octet-stream", "invalid/", ""} {
+		for _, path := range []string{
+			"/", "/unknown", "/static/style.css", "/add-category", "/edit-category", "/delete-category",
+			"/add-expense-item", "/edit-expense-item", "/delete-expense-item", "/set-budget",
+		} {
+			for _, method := range []string{http.MethodGet, http.MethodPost} {
+				for _, length := range []int64{int64(len(upload)), -1} {
+					body := strings.NewReader(upload)
+					r := httptest.NewRequest(method, path, body)
+					r.Host = "localhost:8080"
+					r.ContentLength = length
+					r.Header.Set("Content-Type", contentType)
+					w := httptest.NewRecorder()
+					newHandler().ServeHTTP(w, r)
+					if w.Code != http.StatusUnsupportedMediaType || body.Len() != len(upload) {
+						t.Errorf("%s %s, type %q, length %d: got status %d with %d bytes read, want %d with none",
+							method, path, contentType, length, w.Code, len(upload)-body.Len(), http.StatusUnsupportedMediaType)
+					}
+				}
+			}
+		}
+	}
+}
+
 // TestAxis checks the gridline spacing and labels from small to the largest amounts.
 func TestAxis(t *testing.T) {
 	for largest, want := range map[float64]string{

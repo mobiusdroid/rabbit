@@ -12,17 +12,18 @@ flowchart TD
     openDB --> ensureDefaultCategory["ensureDefaultCategory()"]
     main --> newHandler["newHandler()"]
     newHandler --> allowLocalhostOnly["allowLocalhostOnly()"]
-    allowLocalhostOnly --> home["GET /"]
-    allowLocalhostOnly --> static["GET /static/"]
-    allowLocalhostOnly --> addCategory["POST /add-category"]
-    allowLocalhostOnly --> showEditCategory["GET /edit-category"]
-    allowLocalhostOnly --> saveEditCategory["POST /edit-category"]
-    allowLocalhostOnly --> deleteCategoryRoute["POST /delete-category"]
-    allowLocalhostOnly --> addExpense["POST /add-expense-item"]
-    allowLocalhostOnly --> showEdit["GET /edit-expense-item"]
-    allowLocalhostOnly --> saveEdit["POST /edit-expense-item"]
-    allowLocalhostOnly --> deleteExpense["POST /delete-expense-item"]
-    allowLocalhostOnly --> setBudget["POST /set-budget"]
+    allowLocalhostOnly --> refuseUploads["refuseUploads()"]
+    refuseUploads --> home["GET /"]
+    refuseUploads --> static["GET /static/"]
+    refuseUploads --> addCategory["POST /add-category"]
+    refuseUploads --> showEditCategory["GET /edit-category"]
+    refuseUploads --> saveEditCategory["POST /edit-category"]
+    refuseUploads --> deleteCategoryRoute["POST /delete-category"]
+    refuseUploads --> addExpense["POST /add-expense-item"]
+    refuseUploads --> showEdit["GET /edit-expense-item"]
+    refuseUploads --> saveEdit["POST /edit-expense-item"]
+    refuseUploads --> deleteExpense["POST /delete-expense-item"]
+    refuseUploads --> setBudget["POST /set-budget"]
 
     home --> homeHandler["homeHandler()"]
     static --> staticHandler["staticHandler()"]
@@ -155,6 +156,9 @@ list, month total and charts, so the page does not reload. Without the script, t
 and form work through normal page loads.
 
 ## Input validation
+
+The app takes no file uploads. `refuseUploads()` answers any request whose body is not a
+plain form with status 415, without reading the body.
 
 The HTML attributes give quick feedback, but the server rules in `main.go` are the
 ones that count. Invalid input is never saved: the page is returned with status 422,

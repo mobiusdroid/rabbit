@@ -8,6 +8,7 @@ import (
 	"html/template"
 	"log"
 	"math"
+	"mime"
 	"net"
 	"net/http"
 	"regexp"
@@ -234,9 +235,9 @@ func formatTime(ts string) string {
 }
 
 // homeHandler writes the home page with empty forms to w, showing the month given
-// in r or the current one if that is missing or invalid.
+// in the address of r or the current one if that is missing or invalid.
 func homeHandler(w http.ResponseWriter, r *http.Request) {
-	month, _ := selectMonth(r.FormValue("month"))
+	month, _ := selectMonth(r.URL.Query().Get("month"))
 	renderHome(w, http.StatusOK, HomePage{Month: month})
 }
 
@@ -1222,8 +1223,23 @@ func allowLocalhostOnly(next http.Handler) http.Handler {
 	})
 }
 
+// refuseUploads returns a handler that passes requests with no body, or with a plain
+// form as the body, to next and answers all others with status 415.
+func refuseUploads(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Reading a form value would otherwise save uploaded files to disk, even though
+		// no page asks for any. An unparsable type is left empty, so it is refused too.
+		mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+		if r.ContentLength != 0 && mediaType != "application/x-www-form-urlencoded" {
+			http.Error(w, "File uploads are not accepted", http.StatusUnsupportedMediaType)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // newHandler returns the handler for the whole app: every route, behind the checks
-// that keep other websites from reading or changing the data.
+// that keep other websites from reading or changing the data and that refuse uploads.
 func newHandler() http.Handler {
 	mux := http.NewServeMux()
 
@@ -1237,7 +1253,7 @@ func newHandler() http.Handler {
 	mux.HandleFunc("/delete-expense-item", deleteExpenseItemHandler)
 	mux.HandleFunc("/set-budget", setBudgetHandler)
 
-	return allowLocalhostOnly(http.NewCrossOriginProtection().Handler(mux))
+	return allowLocalhostOnly(http.NewCrossOriginProtection().Handler(refuseUploads(mux)))
 }
 
 // main opens the database and starts the web server.
