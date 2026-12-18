@@ -6,13 +6,19 @@ All notable changes to rabbit are listed here. The format follows
 
 ## [Unreleased]
 
-## [0.1.0] - YYYY-MM-DD
+## [0.1.0] - 2026-12-18
 
 First release.
 
 ### Added
 
-- todo
+- Historical charts showing budget and spending data over the last 12 months
+- Add expense categories
+- Set a budget for the month
+- Add expenses to categories
+- Switch to any month within the last 12 months and edit the data
+- Show total spending vs budget, and whether there's a deficit or surplus
+- Edit/delete categories and expenses; expenses belonging to deleted categories get moved to the default category
 
 [Unreleased]: https://github.com/mobiusdroid/rabbit/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/mobiusdroid/rabbit/releases/tag/v0.1.0
