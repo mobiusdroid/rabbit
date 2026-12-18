@@ -3,9 +3,11 @@ package main
 import (
 	"bytes"
 	"database/sql"
+	"embed"
 	"errors"
 	"fmt"
 	"html/template"
+	"io/fs"
 	"log"
 	"math"
 	"mime"
@@ -72,6 +74,19 @@ const updateBalancesSQL = `
 var errDefaultCategory = errors.New("the default category cannot be deleted")
 
 var db *sql.DB
+
+// Built into the binary so it runs from any directory and ships as a single file.
+//
+//go:embed templates static
+var assets embed.FS
+
+var homeTemplate = template.Must(template.New("index.html").Funcs(template.FuncMap{
+	"prettyDate": formatTime,
+	"abs":        math.Abs,
+}).ParseFS(assets, "templates/index.html"))
+
+// fs.Sub only fails on an invalid path, and this one is fixed.
+var staticFiles, _ = fs.Sub(assets, "static")
 
 // Category is an expense category. Items and Total cover the viewed month only,
 // while ItemCount covers every month. IsDefault marks the one category that cannot
@@ -251,7 +266,7 @@ func homeHandler(w http.ResponseWriter, r *http.Request) {
 func staticHandler(w http.ResponseWriter, r *http.Request) {
 	// Browsers would otherwise keep using an old stylesheet with a newer page.
 	w.Header().Set("Cache-Control", "no-cache")
-	http.StripPrefix("/static/", http.FileServer(http.Dir("static"))).ServeHTTP(w, r)
+	http.StripPrefix("/static/", http.FileServerFS(staticFiles)).ServeHTTP(w, r)
 }
 
 // renderHome loads the categories and budget into page and writes it to w with
@@ -309,16 +324,9 @@ func renderHome(w http.ResponseWriter, status int, page HomePage) {
 	}
 	page.Trends = newTrendChart(slots, limitTrends(trends), first)
 
-	funcMap := template.FuncMap{
-		"prettyDate": formatTime,
-		"abs":        math.Abs,
-	}
-
-	tmpl := template.Must(template.New("index.html").Funcs(funcMap).ParseFiles("templates/index.html"))
-
 	// Buffered so a template failure can still be reported as a 500.
 	var body bytes.Buffer
-	if err := tmpl.Execute(&body, page); err != nil {
+	if err := homeTemplate.Execute(&body, page); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}

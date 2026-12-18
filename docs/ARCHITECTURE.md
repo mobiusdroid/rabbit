@@ -1,6 +1,8 @@
 # Architecture
 
 A single Go binary serves one HTML page and stores its data in SQLite (`expenses.db`).
+`templates/` and `static/` are built into the binary with `//go:embed`, so it runs from any
+directory and ships as one file. Edits to them show up after a rebuild, not a browser refresh.
 
 `architecture_test.go` compares the diagram with the code. Every function, route,
 table, template and static file must appear in both, so update the diagram when any of them change.
