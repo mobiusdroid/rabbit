@@ -84,7 +84,6 @@ flowchart TD
     loadExpenseForm & execAndUpdateBalances & addBalanceColumns --> expenseItems
     openDB & loadBudget & loadHistory & execAndUpdateBalances & addBalanceColumns --> monthlyBudget[("table monthly_budget")]
 
-    test["templates/test.html (unused)"]
 ```
 
 ## Who can connect
