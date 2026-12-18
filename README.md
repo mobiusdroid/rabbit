@@ -1,4 +1,8 @@
-## Rabbit
+## rabbit
+
+[![ci](https://github.com/mobiusdroid/rabbit/actions/workflows/ci.yaml/badge.svg)](https://github.com/mobiusdroid/rabbit/actions/workflows/ci.yaml)
+[![Go version](https://img.shields.io/github/go-mod/go-version/mobiusdroid/rabbit)](https://github.com/mobiusdroid/rabbit/blob/main/go.mod)
+[![MIT license](https://img.shields.io/badge/license-MIT-green)](https://github.com/mobiusdroid/rabbit/blob/main/LICENSE)
 
 Track monthly expenses with this simple app written in Go.
 
