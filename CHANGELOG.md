@@ -14,5 +14,5 @@ First release.
 
 - todo
 
-[Unreleased]: https://github.com/mobiusdroid/rabbit/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/mobiusdroid/rabbit/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/mobiusdroid/rabbit/releases/tag/v0.1.0
