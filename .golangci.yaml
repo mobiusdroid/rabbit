@@ -1,0 +1,14 @@
+version: "2"
+
+linters:
+  settings:
+    errcheck:
+      exclude-functions:
+        # Every query loop checks rows.Err(), which is where iteration and close
+        # errors surface, so the deferred Close has nothing extra to report.
+        - (*database/sql.Rows).Close
+        # Deferred after Commit, where it returns sql.ErrTxDone by design.
+        - (*database/sql.Tx).Rollback
+        # Only called at shutdown, on openDB's error paths (which already return
+        # the original error) and in tests, where a close failure changes nothing.
+        - (*database/sql.DB).Close

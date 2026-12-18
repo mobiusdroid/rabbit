@@ -69,7 +69,7 @@ const updateBalancesSQL = `
 	) AS balances
 	WHERE monthly_budget.id = balances.id`
 
-var errDefaultCategory = errors.New("The default category cannot be deleted")
+var errDefaultCategory = errors.New("the default category cannot be deleted")
 
 var db *sql.DB
 
@@ -324,7 +324,9 @@ func renderHome(w http.ResponseWriter, status int, page HomePage) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
-	body.WriteTo(w)
+	// Headers are already sent, so a failed write (usually the client hanging up)
+	// cannot be reported to anyone.
+	_, _ = body.WriteTo(w)
 }
 
 // loadCategoriesWithItems returns all categories sorted by name, each with its
@@ -946,7 +948,7 @@ func deleteCategoryHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := deleteCategory(id); errors.Is(err, errDefaultCategory) {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		http.Error(w, "The default category cannot be deleted", http.StatusBadRequest)
 		return
 	} else if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
