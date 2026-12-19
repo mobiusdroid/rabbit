@@ -6,6 +6,11 @@ All notable changes to rabbit are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Split `main.go` and its tests into one file per area of the app in `internal/`, with no
+  change in behavior
+
 ## [0.1.0] - 2026-12-18
 
 First release.

@@ -14,8 +14,8 @@ It serves on <http://127.0.0.1:8080> and only accepts connections from this mach
 The database is `expenses.db` in whichever directory you run the app from. It is created if
 missing and is ignored by git, so your real data never ends up in a commit.
 
-`templates/` and `static/` are built into the binary with `//go:embed`, so after editing
-them, stop and rerun `go run .` (a browser refresh alone shows the old version).
+`internal/templates/` and `internal/static/` are built into the binary with `//go:embed`,
+so after editing them, stop and rerun `go run .` (a browser refresh alone shows the old version).
 
 ## Tests
 
@@ -28,7 +28,7 @@ go test -run Budget ./...        # just the tests whose names match
 Each test opens its own throwaway database in a temporary directory, so the tests never
 touch your `expenses.db`.
 
-`architecture_test.go` fails if a function, route, table, template or static file is in the
+`internal/architecture_test.go` fails if a function, route, table, template or static file is in the
 code but not in the diagram in [ARCHITECTURE.md](ARCHITECTURE.md), or the other way round.
 When you add or remove one, update the diagram in the same change.
 

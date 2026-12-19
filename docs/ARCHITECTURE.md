@@ -1,6 +1,9 @@
 # Architecture
 
 A single Go binary serves one HTML page and stores its data in SQLite (`expenses.db`).
+`main.go` only starts the app. The code, its tests, `templates/` and `static/` are all in
+`internal/`, and paths below are relative to it.
+
 `templates/` and `static/` are built into the binary with `//go:embed`, so it runs from any
 directory and ships as one file. Edits to them show up after a rebuild, not a browser refresh.
 
@@ -9,10 +12,11 @@ table, template and static file must appear in both, so update the diagram when 
 
 ```mermaid
 flowchart TD
-    main["main()"] --> openDB["openDB()"]
+    main["main()"] --> Run["Run()"]
+    Run --> openDB["openDB()"]
     openDB --> addBalanceColumns["addBalanceColumns()"]
     openDB --> ensureDefaultCategory["ensureDefaultCategory()"]
-    main --> newHandler["newHandler()"]
+    Run --> newHandler["newHandler()"]
     newHandler --> addSecurityHeaders["addSecurityHeaders()"]
     addSecurityHeaders --> allowLocalhostOnly["allowLocalhostOnly()"]
     allowLocalhostOnly --> refuseUploads["refuseUploads()"]
@@ -168,6 +172,6 @@ and form work through normal page loads.
 The app takes no file uploads. `refuseUploads()` answers any request whose body is not a
 plain form with status 415, without reading the body.
 
-The HTML attributes give quick feedback, but the server rules in `main.go` are the
+The HTML attributes give quick feedback, but the server rules in `forms.go` are the
 ones that count. Invalid input is never saved: the page is returned with status 422,
 a message beside each bad field, and the submitted values still filled in.

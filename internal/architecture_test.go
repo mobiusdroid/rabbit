@@ -1,9 +1,10 @@
-package main
+package internal
 
 import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -24,7 +25,7 @@ func matches(pattern, text string) []string {
 
 // TestArchitectureMatchesCode checks the diagram and the code list the same parts.
 func TestArchitectureMatchesCode(t *testing.T) {
-	doc, err := os.ReadFile("docs/ARCHITECTURE.md")
+	doc, err := os.ReadFile("../docs/ARCHITECTURE.md")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +35,14 @@ func TestArchitectureMatchesCode(t *testing.T) {
 	}
 	diagram := diagrams[0]
 
-	files, err := filepath.Glob("*.go")
+	// The whole project is searched so that code in a new directory is not overlooked.
+	var files []string
+	err = filepath.WalkDir("..", func(path string, _ fs.DirEntry, err error) error {
+		if filepath.Ext(path) == ".go" {
+			files = append(files, path)
+		}
+		return err
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
