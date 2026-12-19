@@ -1,10 +1,10 @@
-// Command expense_tracker serves a web page for tracking monthly expenses.
+// Command rabbit serves a web page for tracking monthly expenses.
 package main
 
 import (
 	"log"
 
-	"expense_tracker/internal"
+	"github.com/mobiusdroid/rabbit/internal"
 )
 
 // main runs the app until it fails.

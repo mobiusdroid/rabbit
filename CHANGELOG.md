@@ -10,6 +10,7 @@ All notable changes to rabbit are listed here. The format follows
 
 - Split `main.go` and its tests into one file per area of the app in `internal/`, with no
   change in behavior
+- Rename the Go module to `github.com/mobiusdroid/rabbit`, so `go install` works
 
 ## [0.1.0] - 2026-12-18
 

@@ -1,4 +1,4 @@
-module expense_tracker
+module github.com/mobiusdroid/rabbit
 
 go 1.26.12
 
