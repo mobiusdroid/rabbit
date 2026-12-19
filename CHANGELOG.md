@@ -6,6 +6,8 @@ All notable changes to rabbit are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-19
+
 ### Added
 
 - `-db` option to choose the database file
@@ -34,5 +36,6 @@ First release.
 - Show total spending vs budget, and whether there's a deficit or surplus
 - Edit/delete categories and expenses; expenses belonging to deleted categories get moved to the default category
 
-[Unreleased]: https://github.com/mobiusdroid/rabbit/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/mobiusdroid/rabbit/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/mobiusdroid/rabbit/releases/tag/v0.2.0
 [0.1.0]: https://github.com/mobiusdroid/rabbit/releases/tag/v0.1.0
