@@ -10,6 +10,10 @@ WIP. Revamping an old Django project and re-writing it in Go. This will eventual
 
 go run .
 
+or build:
+
+go build
+
 run tests: go test ./...
 
 Just a pet project, hence the name "rabbit" :)
