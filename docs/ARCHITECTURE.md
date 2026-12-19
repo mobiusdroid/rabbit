@@ -1,6 +1,6 @@
 # Architecture
 
-A single Go binary serves one HTML page and stores its data in SQLite (`expenses.db`).
+A single Go binary serves one HTML page and stores its data in SQLite.
 `main.go` only starts the app. The code, its tests, `templates/` and `static/` are all in
 `internal/`, and paths below are relative to it.
 
@@ -13,6 +13,8 @@ table, template and static file must appear in both, so update the diagram when 
 ```mermaid
 flowchart TD
     main["main()"] --> Run["Run()"]
+    Run --> locateDB["locateDB()"]
+    locateDB --> defaultDBPath["defaultDBPath()"]
     Run --> openDB["openDB()"]
     openDB --> addBalanceColumns["addBalanceColumns()"]
     openDB --> ensureDefaultCategory["ensureDefaultCategory()"]
@@ -106,6 +108,23 @@ GET through, so a GET must never change data.
 scripts and styles only from `static/`, and do not let other sites show the app in a frame.
 Inline scripts, `on...` attributes and `style` attributes are blocked, so scripts belong in
 `static/app.js` and styles in `static/style.css`.
+
+## Where the data is
+
+The database is a single file, `expenses.db`, in the user's data directory, so it does not
+matter where the binary is or which directory it is started from:
+
+| System | Location |
+|---|---|
+| Linux and others | `$XDG_DATA_HOME/rabbit/`, or `~/.local/share/rabbit/` if that is not set |
+| macOS | `~/Library/Application Support/rabbit/` |
+| Windows | `%AppData%\rabbit\` |
+
+The `-db` option chooses another file. `locateDB()` logs the full path at every start and says
+so when the file is new, because an empty page otherwise looks like lost data. Version 0.1.0
+used the current directory instead. If a new database is created in the default location
+while there is an `expenses.db` in the current directory, the log points to it. The app does
+not move it, since it could be a test copy.
 
 ## Choosing a month
 

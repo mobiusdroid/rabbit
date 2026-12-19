@@ -2,6 +2,7 @@
 package internal
 
 import (
+	"fmt"
 	"io/fs"
 	"log"
 	"mime"
@@ -22,13 +23,16 @@ const contentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 
 // fs.Sub only fails on an invalid path, and this one is fixed.
 var staticFiles, _ = fs.Sub(assets, "static")
 
-// Run opens the database in the current directory and serves the app until the server
-// fails. The error is never nil.
-func Run() error {
-	var err error
-	db, err = openDB("expenses.db")
+// Run opens the database at dbPath, or at the default location if dbPath is empty, and
+// serves the app until the server fails. The error is never nil.
+func Run(dbPath string) error {
+	dbPath, err := locateDB(dbPath)
 	if err != nil {
 		return err
+	}
+	db, err = openDB(dbPath)
+	if err != nil {
+		return fmt.Errorf("open database %s: %w", dbPath, err)
 	}
 	defer db.Close()
 

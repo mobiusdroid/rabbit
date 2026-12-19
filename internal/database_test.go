@@ -1,7 +1,12 @@
 package internal
 
 import (
+	"bytes"
+	"log"
+	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -61,5 +66,131 @@ func TestDefaultCategoryIsEnsured(t *testing.T) {
 				t.Errorf("existing %s: got default %q, %v, want %s", existing, name, err, want)
 			}
 		}
+	}
+}
+
+// useTempHome points the default database location at a temporary directory, makes
+// another one the current directory and returns the log output.
+func useTempHome(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("AppData", home)
+	t.Setenv("XDG_DATA_HOME", "")
+	t.Chdir(t.TempDir())
+
+	var logged bytes.Buffer
+	previous := log.Writer()
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(previous) })
+	return &logged
+}
+
+// TestDefaultDBPath checks which directory is used on Linux.
+func TestDefaultDBPath(t *testing.T) {
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		t.Skip("XDG_DATA_HOME is not used on this system")
+	}
+	home, data := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	fallback := filepath.Join(home, ".local", "share", "rabbit", "expenses.db")
+
+	for _, tc := range []struct{ name, xdg, want string }{
+		{"unset", "", fallback},
+		{"absolute", data, filepath.Join(data, "rabbit", "expenses.db")},
+		{"relative", "data", fallback},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("XDG_DATA_HOME", tc.xdg)
+			if got, err := defaultDBPath(); err != nil || got != tc.want {
+				t.Errorf("got %q, %v, want %q", got, err, tc.want)
+			}
+		})
+	}
+}
+
+// TestLocateDefaultDB checks the default database can be created and then found again.
+func TestLocateDefaultDB(t *testing.T) {
+	logged := useTempHome(t)
+	want, err := defaultDBPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, message := range []string{"creating a new, empty one: " + want, "Using the database " + want} {
+		logged.Reset()
+		path, err := locateDB("")
+		if err != nil || path != want {
+			t.Fatalf("got %q, %v, want %q", path, err, want)
+		}
+		if !strings.Contains(logged.String(), message) {
+			t.Errorf("log %q does not contain %q", logged, message)
+		}
+		if strings.Contains(logged.String(), "current directory") {
+			t.Errorf("log mentions an old database that does not exist: %q", logged)
+		}
+		conn, err := openDB(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		conn.Close()
+	}
+}
+
+// TestOldDatabaseIsPointedOut checks a database where 0.1.0 kept it is mentioned, left
+// alone, and not mentioned again once the new one exists.
+func TestOldDatabaseIsPointedOut(t *testing.T) {
+	logged := useTempHome(t)
+	if err := os.WriteFile("expenses.db", []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old, err := filepath.Abs("expenses.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	path, err := locateDB("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(logged.String(), "current directory: "+old) {
+		t.Errorf("log does not mention %s: %q", old, logged)
+	}
+	if content, err := os.ReadFile(old); err != nil || string(content) != "old" {
+		t.Errorf("old database changed to %q, %v", content, err)
+	}
+
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	logged.Reset()
+	if _, err := locateDB(""); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(logged.String(), old) {
+		t.Errorf("log still mentions the old database: %q", logged)
+	}
+}
+
+// TestLocateChosenDB checks a chosen file is used without creating the default directory.
+func TestLocateChosenDB(t *testing.T) {
+	logged := useTempHome(t)
+	want, err := filepath.Abs("chosen.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if path, err := locateDB("chosen.db"); err != nil || path != want {
+		t.Errorf("got %q, %v, want %q", path, err, want)
+	}
+	if !strings.Contains(logged.String(), "creating a new, empty one: "+want) {
+		t.Errorf("log does not say the database is new: %q", logged)
+	}
+
+	unused, err := defaultDBPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Dir(unused)); !os.IsNotExist(err) {
+		t.Errorf("default directory exists or cannot be checked: %v", err)
 	}
 }

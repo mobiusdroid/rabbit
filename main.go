@@ -2,12 +2,15 @@
 package main
 
 import (
+	"flag"
 	"log"
 
 	"github.com/mobiusdroid/rabbit/internal"
 )
 
-// main runs the app until it fails.
+// main reads the command line options and runs the app until it fails.
 func main() {
-	log.Fatal(internal.Run())
+	dbPath := flag.String("db", "", "database `file` to use instead of the one in your user data directory")
+	flag.Parse()
+	log.Fatal(internal.Run(*dbPath))
 }

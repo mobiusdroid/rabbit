@@ -10,6 +10,10 @@ WIP. Revamping an old Django project and re-writing it in Go. This will eventual
 
 go run .
 
+Your data is saved in `expenses.db` in your user data directory: `~/.local/share/rabbit/` on Linux, `~/Library/Application Support/rabbit/` on macOS and `%AppData%\rabbit\` on Windows. The app prints the full path when it starts. To use a different file, add `-db path/to/file.db`.
+
+Version 0.1.0 kept `expenses.db` in the directory you ran it from. To keep using that data, stop the app and copy the file to the new location.
+
 or build:
 
 go build

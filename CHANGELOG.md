@@ -6,8 +6,16 @@ All notable changes to rabbit are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `-db` option to choose the database file
+- Show the database's location at startup, and whether it is a new one
+
 ### Changed
 
+- Keep the database in the user data directory instead of the directory the app is run from.
+  To keep your data from 0.1.0, stop the app and copy `expenses.db` to the location it prints
+  at startup, or use `-db` with the path of the old file
 - Split `main.go` and its tests into one file per area of the app in `internal/`, with no
   change in behavior
 - Rename the Go module to `github.com/mobiusdroid/rabbit`, so `go install` works

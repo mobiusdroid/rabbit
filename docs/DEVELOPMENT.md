@@ -6,16 +6,17 @@ Install the Go version named in [`go.mod`](../go.mod), clone the repository, and
 app from the project directory:
 
 ```bash
-go run .
+go run . -db expenses.db
 ```
 
 It serves on <http://127.0.0.1:8080> and only accepts connections from this machine.
 
-The database is `expenses.db` in whichever directory you run the app from. It is created if
-missing and is ignored by git, so your real data never ends up in a commit.
+`-db expenses.db` keeps the development data in the project directory, where git ignores it.
+The file is created if missing. Without `-db`, the app opens your real database in your
+[user data directory](ARCHITECTURE.md#where-the-data-is).
 
 `internal/templates/` and `internal/static/` are built into the binary with `//go:embed`,
-so after editing them, stop and rerun `go run .` (a browser refresh alone shows the old version).
+so after editing them, stop and rerun the app (a browser refresh alone shows the old version).
 
 ## Tests
 
@@ -26,7 +27,7 @@ go test -run Budget ./...        # just the tests whose names match
 ```
 
 Each test opens its own throwaway database in a temporary directory, so the tests never
-touch your `expenses.db`.
+touch your own data.
 
 `internal/architecture_test.go` fails if a function, route, table, template or static file is in the
 code but not in the diagram in [ARCHITECTURE.md](ARCHITECTURE.md), or the other way round.
