@@ -17,9 +17,6 @@ Just a pet project, hence the name "rabbit" :)
 - Switch between the current month and the previous 11 months.
 - Compare spending by category and against your budget over the past year.
 
-Reading this in a release archive? See the [online README](https://github.com/mobiusdroid/rabbit#readme)
-for the screenshot and linked guides.
-
 ![Rabbit showing fictional December spending of $874.65 against a $1,100 budget and a chart of all 12 months](docs/rabbit.png)
 
 ## Download and run

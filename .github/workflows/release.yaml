@@ -61,12 +61,7 @@ jobs:
             [ "$goos" = windows ] && exe=rabbit.exe
             mkdir -p "build/$name"
             GOOS="$goos" GOARCH="$goarch" go build -trimpath -ldflags="-s -w" -o "build/$name/$exe" .
-            cp README.md LICENSE CHANGELOG.md "build/$name/"
-            if [ "$goos" = windows ]; then
-              (cd build && zip -qr "../dist/$name.zip" "$name")
-            else
-              tar -czf "dist/$name.tar.gz" -C build "$name"
-            fi
+            bash .github/scripts/package-release.sh "build/$name" dist
           done
           (cd dist && sha256sum * > SHA256SUMS)
 

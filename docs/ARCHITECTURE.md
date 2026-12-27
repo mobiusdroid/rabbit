@@ -52,6 +52,9 @@ test server for each browser test. The browser suite covers
 [benchmarks_test.go](../internal/benchmarks_test.go) measures page rendering,
 expense lists, category trends and writes against isolated SQLite databases.
 
+[release_test.go](../internal/release_test.go) checks the extracted ZIP and tar.gz
+archives for the executable, documentation, screenshot and linked files.
+
 ## Request flow and dependencies
 
 `architecture_test.go` checks the diagram against the Go source, a fresh SQLite database,

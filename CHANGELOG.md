@@ -26,6 +26,8 @@ All notable changes to rabbit are listed here. The format follows
 
 ### Fixed
 
+- Include the guides, screenshot and `go.mod` in release archives so the
+  README's local links work after extraction.
 - Reserve the port before opening SQLite so a port conflict leaves the database
   and its pre-migration backup untouched.
 - Open expenses with fractional timestamps in the editor without leaving the

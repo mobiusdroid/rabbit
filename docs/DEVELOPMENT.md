@@ -121,6 +121,15 @@ workflow.
 
 ## Releasing
 
+The release workflow calls `.github/scripts/package-release.sh` for each target.
+It includes the executable, README, license, changelog, `go.mod` and `docs/`.
+The packaged guides link to Go files and the lint configuration on GitHub at
+the release commit. The guides and screenshot work offline.
+
+Run `go test -count=1 -run TestReleaseDocumentation ./internal` to package and
+extract both archive formats with a stand-in executable. This test needs Bash,
+tar, zip and unzip. It skips when a required tool is missing.
+
 Each change gets a line under `## [Unreleased]` in [CHANGELOG.md](../CHANGELOG.md) as it
 lands. Say so when a change alters the database (as `addBalanceColumns` does): `openDB`
 upgrades an existing `expenses.db` in place the first time the new version starts, and an
