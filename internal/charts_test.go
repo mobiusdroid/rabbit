@@ -122,6 +122,46 @@ func TestLimitTrends(t *testing.T) {
 	}
 }
 
+// TestLimitTrendsTiedCutoff checks that early ties cannot displace a larger, newer category.
+func TestLimitTrendsTiedCutoff(t *testing.T) {
+	var trends []CategoryTrend
+	for i, spent := range []float64{1, 1, 1, 1, 1, 1, 1, 1, 100} {
+		trends = append(trends, CategoryTrend{Name: string(rune('a' + i)), Total: spent, Spent: []float64{spent, 0}})
+	}
+	trends[7].Spent = []float64{0, 1}
+
+	got := limitTrends(trends)
+	if len(got) != 8 {
+		t.Fatalf("got %d lines, want 8", len(got))
+	}
+	for i, name := range []string{"a", "b", "c", "d", "e", "f", "i"} {
+		if got[i].Name != name {
+			t.Errorf("line %d shows %q, want %q", i, got[i].Name, name)
+		}
+	}
+	others := got[7]
+	if others.Name != "All other categories" || others.Total != 2 || !reflect.DeepEqual(others.Spent, []float64{1, 1}) {
+		t.Errorf("got %+v, want only g and h combined", others)
+	}
+}
+
+// TestLimitTrendsEightActive checks that an unused category does not cost an active one its own line.
+func TestLimitTrendsEightActive(t *testing.T) {
+	var trends []CategoryTrend
+	for i := range 9 {
+		trends = append(trends, CategoryTrend{Name: string(rune('a' + i)), Total: float64(i), Spent: []float64{float64(i)}})
+	}
+	got := limitTrends(trends)
+	if len(got) != 8 {
+		t.Fatalf("got %d lines, want 8", len(got))
+	}
+	for i, trend := range got {
+		if trend.Name != trends[i+1].Name || trend.Color != i {
+			t.Errorf("got %q with color %d, want %q with color %d", trend.Name, trend.Color, trends[i+1].Name, i)
+		}
+	}
+}
+
 // TestNewTrendChart checks lines start at the first recorded month and end in a dot.
 func TestNewTrendChart(t *testing.T) {
 	slots := monthSlots(time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC))

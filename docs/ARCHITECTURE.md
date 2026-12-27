@@ -180,7 +180,9 @@ row is left empty.
 The second has a line per category and ignores budgets, so it reads `expense_items`. The
 lines start at the first month with any expense, so earlier months do not look like months
 of spending nothing. Categories without spending in the period are left out. With more than
-eight categories, the seven largest keep their own line and the rest share a gray one.
+eight categories with spending, the seven with the highest totals keep their own lines
+and the rest share a gray one. Older categories win ties. The legend lists individual
+categories in creation order.
 
 ## Editing in place
 

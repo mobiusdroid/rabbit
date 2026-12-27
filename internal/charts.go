@@ -1,6 +1,7 @@
 package internal
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"slices"
@@ -190,41 +191,42 @@ func loadCategoryTrends(slots []MonthSlot) ([]CategoryTrend, int, error) {
 // limitTrends colors trends and returns those with any spending. If there are more
 // than maxTrendLines, the smallest are combined into a single gray one at the end.
 func limitTrends(trends []CategoryTrend) []CategoryTrend {
-	// Colored by age, not by amount, so a category keeps its color as spending changes.
-	var others *CategoryTrend
-	if len(trends) > maxTrendLines {
-		totals := make([]float64, len(trends))
-		for i, trend := range trends {
-			totals[i] = trend.Total
+	var active []int
+	for i, trend := range trends {
+		if trend.Total > 0 {
+			active = append(active, i)
 		}
-		slices.Sort(totals)
-		slices.Reverse(totals)
-		smallestKept := totals[maxTrendLines-2]
+	}
 
-		var kept []CategoryTrend
-		others = &CategoryTrend{Name: "All other categories", Color: maxTrendLines, Spent: make([]float64, len(trends[0].Spent))}
-		for _, trend := range trends {
-			if trend.Total >= smallestKept && len(kept) < maxTrendLines-1 {
-				kept = append(kept, trend)
-				continue
-			}
-			others.Total += trend.Total
-			for i, spent := range trend.Spent {
-				others.Spent[i] = math.Round((others.Spent[i]+spent)*100) / 100
-			}
-		}
-		trends = kept
+	var grouped []int
+	if len(active) > maxTrendLines {
+		// Compare whole cents so rounding drift cannot break ties in favor of a newer category.
+		slices.SortStableFunc(active, func(a, b int) int {
+			return cmp.Compare(math.Round(trends[b].Total*100), math.Round(trends[a].Total*100))
+		})
+		active, grouped = active[:maxTrendLines-1], active[maxTrendLines-1:]
+		slices.Sort(active)
 	}
 
 	var shown []CategoryTrend
-	for i, trend := range trends {
+	for _, i := range active {
+		trend := trends[i]
+		// Reserve colors for inactive categories only when the palette fits every category.
 		trend.Color = i
-		if trend.Total > 0 {
-			shown = append(shown, trend)
+		if len(trends) > maxTrendLines {
+			trend.Color = len(shown)
 		}
+		shown = append(shown, trend)
 	}
-	if others != nil && others.Total > 0 {
-		shown = append(shown, *others)
+	if len(grouped) > 0 {
+		others := CategoryTrend{Name: "All other categories", Color: maxTrendLines, Spent: make([]float64, len(trends[0].Spent))}
+		for _, i := range grouped {
+			others.Total += trends[i].Total
+			for month, spent := range trends[i].Spent {
+				others.Spent[month] = math.Round((others.Spent[month]+spent)*100) / 100
+			}
+		}
+		shown = append(shown, others)
 	}
 	return shown
 }

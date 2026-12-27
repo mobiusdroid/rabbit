@@ -8,6 +8,8 @@ All notable changes to rabbit are listed here. The format follows
 
 ### Fixed
 
+- Keep the largest spending categories visible when totals tie, and show all eight
+  individual lines when only eight categories have spending.
 - Reject expense saves if the selected category was deleted during submission.
   On startup, restore expenses with missing categories to the default category.
 
