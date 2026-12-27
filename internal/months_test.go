@@ -35,10 +35,10 @@ func TestSelectMonth(t *testing.T) {
 // TestPreviousMonth checks every change made while viewing an earlier month saves
 // that month's balance, leaves the current one alone, and returns to that month.
 func TestPreviousMonth(t *testing.T) {
-	setupDB(t)
+	app := newTestApp(t)
 	start := monthSlots(time.Now())[8].Start
 	month, home := start.Format("2006-01"), "/?month="+start.Format("2006-01")
-	post(setBudgetHandler, url.Values{"month": {currentMonth()}, "amount": {"500"}})
+	post(app.setBudgetHandler, url.Values{"month": {currentMonth()}, "amount": {"500"}})
 
 	expense := url.Values{
 		"id": {"1"}, "name": {"Old lunch"}, "timestamp": {month + "-28T10:00"}, "amount": {"30"}, "category_id": {"2"}, "month": {month},
@@ -51,37 +51,37 @@ func TestPreviousMonth(t *testing.T) {
 		values           url.Values
 		surplus, deficit float64
 	}{
-		{"budget", setBudgetHandler, url.Values{"amount": {"100"}, "month": {month}}, 100, 0},
-		{"add", addExpenseItemHandler, expense, 70, 0},
-		{"edit", editExpenseItemHandler, edited, 0, 20},
-		{"edit category", editCategoryHandler, url.Values{"id": {"2"}, "name": {"Meals"}, "month": {month}}, 0, 20},
-		{"delete category", deleteCategoryHandler, url.Values{"id": {"2"}, "month": {month}}, 0, 20},
-		{"add category", addCategoryHandler, url.Values{"name": {"Pets"}, "month": {month}}, 0, 20},
-		{"delete", deleteExpenseItemHandler, url.Values{"id": {"1"}, "month": {month}}, 100, 0},
+		{"budget", app.setBudgetHandler, url.Values{"amount": {"100"}, "month": {month}}, 100, 0},
+		{"add", app.addExpenseItemHandler, expense, 70, 0},
+		{"edit", app.editExpenseItemHandler, edited, 0, 20},
+		{"edit category", app.editCategoryHandler, url.Values{"id": {"2"}, "name": {"Meals"}, "month": {month}}, 0, 20},
+		{"delete category", app.deleteCategoryHandler, url.Values{"id": {"2"}, "month": {month}}, 0, 20},
+		{"add category", app.addCategoryHandler, url.Values{"name": {"Pets"}, "month": {month}}, 0, 20},
+		{"delete", app.deleteExpenseItemHandler, url.Values{"id": {"1"}, "month": {month}}, 100, 0},
 	} {
 		w := post(tc.handler, tc.values)
 		if got := w.Header().Get("Location"); w.Code != http.StatusSeeOther || got != home {
 			t.Errorf("%s: got status %d to %q, want a redirect to %s", tc.step, w.Code, got, home)
 		}
-		checkBalance(t, tc.step, month, tc.surplus, tc.deficit)
-		checkBalance(t, tc.step, currentMonth(), 500, 0)
+		app.checkBalance(t, tc.step, month, tc.surplus, tc.deficit)
+		app.checkBalance(t, tc.step, currentMonth(), 500, 0)
 	}
 }
 
 // TestPreviousMonthIsShown checks the page shows only the chosen month.
 func TestPreviousMonthIsShown(t *testing.T) {
-	setupDB(t)
+	app := newTestApp(t)
 	start := monthSlots(time.Now())[8].Start
 	month := start.Format("2006-01")
 	for name, date := range map[string]string{"Old lunch": month, "New lunch": currentMonth()} {
-		post(addExpenseItemHandler, url.Values{
+		post(app.addExpenseItemHandler, url.Values{
 			"name": {name}, "timestamp": {date + "-01T10:00"}, "amount": {"30"}, "category_id": {"2"},
 		})
 	}
-	post(setBudgetHandler, url.Values{"amount": {"75"}, "month": {month}})
+	post(app.setBudgetHandler, url.Values{"amount": {"75"}, "month": {month}})
 
 	w := httptest.NewRecorder()
-	homeHandler(w, httptest.NewRequest(http.MethodGet, "/?month="+month, nil))
+	app.homeHandler(w, httptest.NewRequest(http.MethodGet, "/?month="+month, nil))
 	body := w.Body.String()
 	for _, want := range []string{
 		"Old lunch", `value="75.00"`, "$45.00 remaining", `<option value="` + month + `" selected>`, `value="` + month + `-01T12:00"`,
@@ -94,22 +94,22 @@ func TestPreviousMonthIsShown(t *testing.T) {
 	if strings.Contains(body, "New lunch") {
 		t.Error("page shows an expense from another month")
 	}
-	if home := getHome(); strings.Contains(home, "Old lunch") || !strings.Contains(home, "New lunch") || strings.Contains(home, "-01T12:00") {
+	if home := app.getHome(); strings.Contains(home, "Old lunch") || !strings.Contains(home, "New lunch") || strings.Contains(home, "-01T12:00") {
 		t.Error("the default page should show the current month, with no date filled in")
 	}
 }
 
 // TestEveryFormKeepsTheMonth checks no form or link drops the month being viewed.
 func TestEveryFormKeepsTheMonth(t *testing.T) {
-	setupDB(t)
+	app := newTestApp(t)
 	month := monthSlots(time.Now())[8].Start.Format("2006-01")
 	for range 2 {
-		post(addExpenseItemHandler, url.Values{
+		post(app.addExpenseItemHandler, url.Values{
 			"name": {"Lunch"}, "timestamp": {month + "-01T10:00"}, "amount": {"30"}, "category_id": {"2"},
 		})
 	}
 	for path, handler := range map[string]http.HandlerFunc{
-		"/?": homeHandler, "/edit-expense-item?id=1&": editExpenseItemHandler, "/edit-category?id=2&": editCategoryHandler,
+		"/?": app.homeHandler, "/edit-expense-item?id=1&": app.editExpenseItemHandler, "/edit-category?id=2&": app.editCategoryHandler,
 	} {
 		w := httptest.NewRecorder()
 		handler(w, httptest.NewRequest(http.MethodGet, path+"month="+month, nil))

@@ -10,8 +10,8 @@ import (
 
 // TestRejectedInputIsRedisplayed checks submitted values survive, HTML-escaped.
 func TestRejectedInputIsRedisplayed(t *testing.T) {
-	setupDB(t)
-	body := post(addExpenseItemHandler, url.Values{
+	app := newTestApp(t)
+	body := post(app.addExpenseItemHandler, url.Values{
 		"name": {`"><script>`}, "timestamp": {earlierMonth() + "-28T12:48"}, "amount": {"-5"}, "category_id": {"1"},
 	}).Body.String()
 	for _, want := range []string{
@@ -29,8 +29,8 @@ func TestRejectedInputIsRedisplayed(t *testing.T) {
 
 // TestOversizedFormIsRejected checks the request body limit.
 func TestOversizedFormIsRejected(t *testing.T) {
-	setupDB(t)
-	w := post(addCategoryHandler, url.Values{"name": {strings.Repeat("a", maxFormBytes)}})
+	app := newTestApp(t)
+	w := post(app.addCategoryHandler, url.Values{"name": {strings.Repeat("a", maxFormBytes)}})
 	if w.Code != http.StatusRequestEntityTooLarge {
 		t.Errorf("got status %d, want %d", w.Code, http.StatusRequestEntityTooLarge)
 	}
@@ -38,12 +38,12 @@ func TestOversizedFormIsRejected(t *testing.T) {
 
 // TestDeleteIgnoresGet checks that following a link cannot delete an item.
 func TestDeleteIgnoresGet(t *testing.T) {
-	setupDB(t)
-	post(addExpenseItemHandler, url.Values{
+	app := newTestApp(t)
+	post(app.addExpenseItemHandler, url.Values{
 		"name": {"Lunch"}, "timestamp": {earlierMonth() + "-28T12:48"}, "amount": {"5"}, "category_id": {"1"},
 	})
-	deleteExpenseItemHandler(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/delete-expense-item?id=1", nil))
-	if n := countRows(t, "expense_items"); n != 1 {
+	app.deleteExpenseItemHandler(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/delete-expense-item?id=1", nil))
+	if n := app.countRows(t, "expense_items"); n != 1 {
 		t.Errorf("got %d expense items, want 1", n)
 	}
 }

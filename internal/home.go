@@ -67,16 +67,16 @@ func formatTime(ts string) string {
 
 // homeHandler writes the home page with empty forms to w, showing the month given
 // in the address of r or the current one if that is missing or invalid.
-func homeHandler(w http.ResponseWriter, r *http.Request) {
+func (app *App) homeHandler(w http.ResponseWriter, r *http.Request) {
 	month, _ := selectMonth(r.URL.Query().Get("month"))
-	renderHome(w, http.StatusOK, HomePage{Month: month})
+	app.renderHome(w, http.StatusOK, HomePage{Month: month})
 }
 
 // renderHome loads the categories and budget into page and writes it to w with
 // the given HTTP status. Callers set the form fields of page to redisplay
 // rejected input. If loading or rendering fails, it writes a 500 response.
-func renderHome(w http.ResponseWriter, status int, page HomePage) {
-	categories, err := loadCategoriesWithItems(page.Month)
+func (app *App) renderHome(w http.ResponseWriter, status int, page HomePage) {
+	categories, err := app.loadCategoriesWithItems(page.Month)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -90,7 +90,7 @@ func renderHome(w http.ResponseWriter, status int, page HomePage) {
 		}
 	}
 
-	page.Budget, err = loadBudget(page.Month.Format("2006-01"))
+	page.Budget, err = app.loadBudget(page.Month.Format("2006-01"))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -113,14 +113,14 @@ func renderHome(w http.ResponseWriter, status int, page HomePage) {
 		page.ExpenseForm.Timestamp = page.Month.Format("2006-01-02") + "T12:00"
 	}
 
-	months, err := loadHistory(slots)
+	months, err := app.loadHistory(slots)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	page.History = newHistoryChart(months)
 
-	trends, first, err := loadCategoryTrends(slots)
+	trends, first, err := app.loadCategoryTrends(slots)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -143,8 +143,8 @@ func renderHome(w http.ResponseWriter, status int, page HomePage) {
 // loadCategoriesWithItems returns all categories sorted by name, each with its
 // expense items and total for the month beginning at monthStart. The error is
 // non-nil if a query fails.
-func loadCategoriesWithItems(monthStart time.Time) ([]Category, error) {
-	rows, err := db.Query(`SELECT id, name, COALESCE(description, ''), COALESCE(slug, '') = ?,
+func (app *App) loadCategoriesWithItems(monthStart time.Time) ([]Category, error) {
+	rows, err := app.db.Query(`SELECT id, name, COALESCE(description, ''), COALESCE(slug, '') = ?,
 			(SELECT COUNT(*) FROM expense_items WHERE category_id = categories.id)
 		FROM categories ORDER BY LOWER(name) ASC`, defaultCategorySlug)
 	if err != nil {
@@ -168,7 +168,7 @@ func loadCategoriesWithItems(monthStart time.Time) ([]Category, error) {
 
 	nextMonthStart := monthStart.AddDate(0, 1, 0)
 
-	itemRows, err := db.Query(`SELECT id, name, COALESCE(description, ''), timestamp, amount, category_id
+	itemRows, err := app.db.Query(`SELECT id, name, COALESCE(description, ''), timestamp, amount, category_id
 		FROM expense_items
 		WHERE timestamp >= ? AND timestamp < ?
 		ORDER BY timestamp DESC`,

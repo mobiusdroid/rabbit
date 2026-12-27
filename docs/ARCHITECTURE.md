@@ -7,7 +7,7 @@ A single Go binary serves one HTML page and stores its data in SQLite.
 `templates/` and `static/` are built into the binary with `//go:embed`, so it runs from any
 directory and ships as one file. Edits to them show up after a rebuild, not a browser refresh.
 
-`architecture_test.go` compares the diagram with the code. Every function, route,
+`architecture_test.go` compares the diagram with the code. Every function, method, route,
 table, template and static file must appear in both, so update the diagram when any of them change.
 
 ```mermaid
@@ -18,7 +18,8 @@ flowchart TD
     Run --> openDB["openDB()"]
     openDB --> addBalanceColumns["addBalanceColumns()"]
     openDB --> ensureDefaultCategory["ensureDefaultCategory()"]
-    Run --> newHandler["newHandler()"]
+    Run -- "creates with the open database pool" --> app["App"]
+    app --> newHandler["App.newHandler()"]
     newHandler --> addSecurityHeaders["addSecurityHeaders()"]
     addSecurityHeaders --> allowLocalhostOnly["allowLocalhostOnly()"]
     allowLocalhostOnly --> refuseUploads["refuseUploads()"]
@@ -34,45 +35,45 @@ flowchart TD
     refuseUploads --> deleteExpense["POST /delete-expense-item"]
     refuseUploads --> setBudget["POST /set-budget"]
 
-    home --> homeHandler["homeHandler()"]
+    home --> homeHandler["App.homeHandler()"]
     static --> staticHandler["staticHandler()"]
     staticHandler --> style["static/style.css"]
     staticHandler --> pico["static/pico.min.css"]
     staticHandler --> script["static/app.js"]
-    addCategory --> addCategoryHandler["addCategoryHandler()"]
-    showEditCategory & saveEditCategory --> editCategoryHandler["editCategoryHandler()"]
-    deleteCategoryRoute --> deleteCategoryHandler["deleteCategoryHandler()"]
-    addExpense --> addExpenseItemHandler["addExpenseItemHandler()"]
-    showEdit & saveEdit --> editExpenseItemHandler["editExpenseItemHandler()"]
-    deleteExpense --> deleteExpenseItemHandler["deleteExpenseItemHandler()"]
-    setBudget --> setBudgetHandler["setBudgetHandler()"]
+    addCategory --> addCategoryHandler["App.addCategoryHandler()"]
+    showEditCategory & saveEditCategory --> editCategoryHandler["App.editCategoryHandler()"]
+    deleteCategoryRoute --> deleteCategoryHandler["App.deleteCategoryHandler()"]
+    addExpense --> addExpenseItemHandler["App.addExpenseItemHandler()"]
+    showEdit & saveEdit --> editExpenseItemHandler["App.editExpenseItemHandler()"]
+    deleteExpense --> deleteExpenseItemHandler["App.deleteExpenseItemHandler()"]
+    setBudget --> setBudgetHandler["App.setBudgetHandler()"]
 
     addCategoryHandler & editCategoryHandler & deleteCategoryHandler & addExpenseItemHandler & editExpenseItemHandler & deleteExpenseItemHandler & setBudgetHandler --> parsePostForm["parsePostForm()"]
-    editCategoryHandler --> loadCategoryForm["loadCategoryForm()"]
-    deleteCategoryHandler --> deleteCategory["deleteCategory()"]
+    editCategoryHandler --> loadCategoryForm["App.loadCategoryForm()"]
+    deleteCategoryHandler --> deleteCategory["App.deleteCategory()"]
     addCategoryHandler & editCategoryHandler --> newCategoryForm["newCategoryForm()"]
     addCategoryHandler & editCategoryHandler --> isUniqueViolation["isUniqueViolation()"]
-    addExpenseItemHandler & editExpenseItemHandler --> newExpenseForm["newExpenseForm()"]
+    addExpenseItemHandler & editExpenseItemHandler --> newExpenseForm["App.newExpenseForm()"]
     addExpenseItemHandler & editExpenseItemHandler --> isForeignKeyViolation["isForeignKeyViolation()"]
-    editExpenseItemHandler --> loadExpenseForm["loadExpenseForm()"]
+    editExpenseItemHandler --> loadExpenseForm["App.loadExpenseForm()"]
     newCategoryForm & newExpenseForm --> validateText["validateText()"]
     newExpenseForm --> validateTimestamp["validateTimestamp()"]
     newExpenseForm & setBudgetHandler --> validateAmount["validateAmount()"]
 
-    homeHandler --> renderHome["renderHome()"]
+    homeHandler --> renderHome["App.renderHome()"]
     editExpenseItemHandler -- "row as form" --> renderHome
     editCategoryHandler -- "heading as form" --> renderHome
     addCategoryHandler & editCategoryHandler & addExpenseItemHandler & editExpenseItemHandler & setBudgetHandler -- "invalid input (422)" --> renderHome
-    renderHome --> loadCategoriesWithItems["loadCategoriesWithItems()"]
-    renderHome --> loadBudget["loadBudget()"]
+    renderHome --> loadCategoriesWithItems["App.loadCategoriesWithItems()"]
+    renderHome --> loadBudget["App.loadBudget()"]
     homeHandler & addCategoryHandler & editCategoryHandler & addExpenseItemHandler & editExpenseItemHandler & setBudgetHandler --> selectMonth["selectMonth()"]
     addCategoryHandler & editCategoryHandler & deleteCategoryHandler & addExpenseItemHandler & editExpenseItemHandler & deleteExpenseItemHandler & setBudgetHandler --> homeURL["homeURL()"]
     homeURL --> selectMonth
-    renderHome --> loadHistory["loadHistory()"]
+    renderHome --> loadHistory["App.loadHistory()"]
     renderHome --> newHistoryChart["newHistoryChart()"]
     renderHome & validateTimestamp --> dateRange["dateRange()"]
     renderHome & selectMonth & dateRange --> monthSlots["monthSlots()"]
-    renderHome --> loadCategoryTrends["loadCategoryTrends()"]
+    renderHome --> loadCategoryTrends["App.loadCategoryTrends()"]
     renderHome --> limitTrends["limitTrends()"]
     renderHome --> newTrendChart["newTrendChart()"]
     newHistoryChart & newTrendChart --> newScale["newScale()"]
@@ -87,11 +88,18 @@ flowchart TD
     openDB & loadCategoriesWithItems & loadCategoryTrends --> expenseItems[("table expense_items")]
     addCategoryHandler & editCategoryHandler & loadCategoryForm & deleteCategory & ensureDefaultCategory & newExpenseForm --> categories
     deleteCategory -- "moves to default category" --> expenseItems
-    addExpenseItemHandler & editExpenseItemHandler & deleteExpenseItemHandler & setBudgetHandler --> execAndUpdateBalances["execAndUpdateBalances()"]
+    addExpenseItemHandler & editExpenseItemHandler & deleteExpenseItemHandler & setBudgetHandler --> execAndUpdateBalances["App.execAndUpdateBalances()"]
     loadExpenseForm & execAndUpdateBalances & addBalanceColumns --> expenseItems
     openDB & loadBudget & loadHistory & execAndUpdateBalances & addBalanceColumns --> monthlyBudget[("table monthly_budget")]
 
 ```
+
+## Application state
+
+`Run()` opens the SQLite pool, passes it to one `App`, and closes the pool when
+the server exits. Each route that needs data is bound to that instance. Database
+queries, transactions and page rendering use the same pool. Middleware, static
+files and chart calculations have no database dependency.
 
 ## Who can connect
 
@@ -102,7 +110,7 @@ There is no login, so three checks keep the data private to this computer:
   website could point its own domain at this computer and read the pages (DNS rebinding).
 - Go's `http.CrossOriginProtection` refuses form submissions coming from other websites.
 
-`newHandler()` puts the last two in front of every route. Cross-origin protection lets every
+`App.newHandler()` puts the last two in front of every route. Cross-origin protection lets every
 GET through, so a GET must never change data.
 
 `addSecurityHeaders()` adds a Content Security Policy to every response. Browsers then load

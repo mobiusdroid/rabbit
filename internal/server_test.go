@@ -11,8 +11,8 @@ import (
 
 // TestStylesheetIsServed checks the page links to a stylesheet that can be loaded.
 func TestStylesheetIsServed(t *testing.T) {
-	setupDB(t)
-	if !strings.Contains(getHome(), `<link rel="stylesheet" href="/static/style.css">`) {
+	app := newTestApp(t)
+	if !strings.Contains(app.getHome(), `<link rel="stylesheet" href="/static/style.css">`) {
 		t.Error("page does not link to the stylesheet")
 	}
 	for path, wantStatus := range map[string]int{"/static/style.css": http.StatusOK, "/static/missing.css": http.StatusNotFound} {
@@ -40,7 +40,7 @@ func TestServerIsLocalOnly(t *testing.T) {
 
 // TestUnknownHostsAreRefused checks pages are only served under this computer's names.
 func TestUnknownHostsAreRefused(t *testing.T) {
-	setupDB(t)
+	app := newTestApp(t)
 	for host, wantStatus := range map[string]int{
 		"localhost:8080":              http.StatusOK,
 		"127.0.0.1:8080":              http.StatusOK,
@@ -55,7 +55,7 @@ func TestUnknownHostsAreRefused(t *testing.T) {
 			r := httptest.NewRequest(http.MethodGet, path, nil)
 			r.Host = host
 			w := httptest.NewRecorder()
-			newHandler().ServeHTTP(w, r)
+			app.newHandler().ServeHTTP(w, r)
 			if w.Code != wantStatus {
 				t.Errorf("host %q, %s: got status %d, want %d", host, path, w.Code, wantStatus)
 			}
@@ -77,7 +77,7 @@ func TestOtherSitesCannotSubmitForms(t *testing.T) {
 		"other local app":         {"http://localhost:3000", "same-site", false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			setupDB(t)
+			app := newTestApp(t)
 			submit := func(path string, values url.Values) int {
 				r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(values.Encode()))
 				r.Host = "localhost:8080"
@@ -87,7 +87,7 @@ func TestOtherSitesCannotSubmitForms(t *testing.T) {
 					r.Header.Set("Sec-Fetch-Site", tc.fetchSite)
 				}
 				w := httptest.NewRecorder()
-				newHandler().ServeHTTP(w, r)
+				app.newHandler().ServeHTTP(w, r)
 				return w.Code
 			}
 
@@ -98,7 +98,7 @@ func TestOtherSitesCannotSubmitForms(t *testing.T) {
 			if got := submit("/add-category", url.Values{"name": {"Travel"}}); got != wantStatus {
 				t.Errorf("got status %d, want %d", got, wantStatus)
 			}
-			if n := countRows(t, "categories"); n != wantRows {
+			if n := app.countRows(t, "categories"); n != wantRows {
 				t.Errorf("got %d categories, want %d", n, wantRows)
 			}
 			if tc.allowed {
@@ -118,7 +118,7 @@ func TestOtherSitesCannotSubmitForms(t *testing.T) {
 
 // TestUploadsAreRefused checks that no route accepts a body other than a plain form.
 func TestUploadsAreRefused(t *testing.T) {
-	setupDB(t)
+	app := newTestApp(t)
 	const upload = "--x\r\nContent-Disposition: form-data; name=\"name\"; filename=\"a.txt\"\r\n\r\nhello\r\n--x--\r\n"
 	for _, contentType := range []string{"multipart/form-data; boundary=x", "application/octet-stream", "invalid/", ""} {
 		for _, path := range []string{
@@ -133,7 +133,7 @@ func TestUploadsAreRefused(t *testing.T) {
 					r.ContentLength = length
 					r.Header.Set("Content-Type", contentType)
 					w := httptest.NewRecorder()
-					newHandler().ServeHTTP(w, r)
+					app.newHandler().ServeHTTP(w, r)
 					if w.Code != http.StatusUnsupportedMediaType || body.Len() != len(upload) {
 						t.Errorf("%s %s, type %q, length %d: got status %d with %d bytes read, want %d with none",
 							method, path, contentType, length, w.Code, len(upload)-body.Len(), http.StatusUnsupportedMediaType)
@@ -146,7 +146,7 @@ func TestUploadsAreRefused(t *testing.T) {
 
 // TestSecurityHeadersAreSent checks every kind of response has them, even refusals.
 func TestSecurityHeadersAreSent(t *testing.T) {
-	setupDB(t)
+	app := newTestApp(t)
 	for url, wantStatus := range map[string]int{
 		"http://localhost:8080/":                  http.StatusOK,
 		"http://localhost:8080/static/app.js":     http.StatusOK,
@@ -154,7 +154,7 @@ func TestSecurityHeadersAreSent(t *testing.T) {
 		"http://evil.example/":                    http.StatusForbidden,
 	} {
 		w := httptest.NewRecorder()
-		newHandler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, url, nil))
+		app.newHandler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, url, nil))
 		if w.Code != wantStatus {
 			t.Errorf("%s: got status %d, want %d", url, w.Code, wantStatus)
 		}
@@ -167,5 +167,39 @@ func TestSecurityHeadersAreSent(t *testing.T) {
 		if got := w.Header().Get("X-Content-Type-Options"); got != "nosniff" {
 			t.Errorf("%s: got X-Content-Type-Options %q, want nosniff", url, got)
 		}
+	}
+}
+
+// TestAppIsolation checks that two live routers read and write only their own databases.
+func TestAppIsolation(t *testing.T) {
+	for _, tc := range []struct{ own, other string }{
+		{"Rail tickets", "Hotel stay"},
+		{"Hotel stay", "Rail tickets"},
+	} {
+		app := newTestApp(t)
+		handler := app.newHandler()
+		t.Run(tc.own, func(t *testing.T) {
+			t.Parallel()
+			values := url.Values{"name": {tc.own}, "amount": {"12"}, "category_id": {"2"}, "timestamp": {currentMonth() + "-01T12:00"}}
+			r := httptest.NewRequest(http.MethodPost, "http://localhost/add-expense-item", strings.NewReader(values.Encode()))
+			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, r)
+			if w.Code != http.StatusSeeOther {
+				t.Fatalf("add expense: got status %d, %s", w.Code, w.Body.String())
+			}
+
+			var saved string
+			if err := app.db.QueryRow("SELECT name FROM expense_items WHERE id = 1").Scan(&saved); err != nil || saved != tc.own {
+				t.Fatalf("got expense %q, %v, want %q in this database", saved, err, tc.own)
+			}
+
+			w = httptest.NewRecorder()
+			handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "http://localhost/", nil))
+			body := w.Body.String()
+			if w.Code != http.StatusOK || !strings.Contains(body, tc.own) || strings.Contains(body, tc.other) {
+				t.Errorf("expected only %q on the home page, got status %d", tc.own, w.Code)
+			}
+		})
 	}
 }

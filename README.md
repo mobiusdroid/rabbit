@@ -24,4 +24,4 @@ Just a pet project, hence the name "rabbit" :)
 
 ## AI Disclosure
 
-I wrote about 85-90% of the Go code and the templates. I used Claude Code for the tests, docs in the docs folder, assistance with the workflow scripts, docstrings, and some coding tasks I didn't feel like handling myself.
+I wrote about 85-90% of the Go code and the templates. I used Claude Code and Codex for the tests, docs in the docs folder, assistance with the workflow scripts, docstrings, some coding tasks I didn't feel like handling myself, and a few code reviews.

@@ -42,13 +42,13 @@ func TestAddExpenseItem(t *testing.T) {
 		"unknown category":     {"category_id", "999", "Choose an existing category."},
 	} {
 		t.Run(name, func(t *testing.T) {
-			setupDB(t)
+			app := newTestApp(t)
 			values := url.Values{
 				"name": {"Lunch"}, "description": {""}, "timestamp": {earlierMonth() + "-28T12:48"},
 				"amount": {"14.50"}, "category_id": {"1"},
 			}
 			values.Set(tc.field, tc.value)
-			w := post(addExpenseItemHandler, values)
+			w := post(app.addExpenseItemHandler, values)
 			wantStatus, wantRows := http.StatusSeeOther, 1
 			if tc.wantError != "" {
 				wantStatus, wantRows = http.StatusUnprocessableEntity, 0
@@ -56,7 +56,7 @@ func TestAddExpenseItem(t *testing.T) {
 			if w.Code != wantStatus || !strings.Contains(w.Body.String(), tc.wantError) {
 				t.Errorf("got status %d, want %d with %q", w.Code, wantStatus, tc.wantError)
 			}
-			if n := countRows(t, "expense_items"); n != wantRows {
+			if n := app.countRows(t, "expense_items"); n != wantRows {
 				t.Errorf("got %d expense items, want %d", n, wantRows)
 			}
 		})
@@ -65,13 +65,13 @@ func TestAddExpenseItem(t *testing.T) {
 
 // TestSavedExpenseIsShown checks a saved item appears on the home page.
 func TestSavedExpenseIsShown(t *testing.T) {
-	setupDB(t)
+	app := newTestApp(t)
 	now := time.Now()
-	post(addExpenseItemHandler, url.Values{
+	post(app.addExpenseItemHandler, url.Values{
 		"name": {"Lunch"}, "timestamp": {now.Format("2006-01-02T15:04")}, "amount": {".5"}, "category_id": {"1"},
 	})
 	w := httptest.NewRecorder()
-	homeHandler(w, httptest.NewRequest(http.MethodGet, "/", nil))
+	app.homeHandler(w, httptest.NewRequest(http.MethodGet, "/", nil))
 	for _, want := range []string{"Lunch", "$0.50", now.Format("Jan 2, 2006 @ 3:04 PM")} {
 		if !strings.Contains(w.Body.String(), want) {
 			t.Errorf("page is missing %q", want)
@@ -92,19 +92,19 @@ func TestDeleteExpenseItem(t *testing.T) {
 		"non-numeric":  {"1 OR 1=1", http.StatusBadRequest, 2},
 	} {
 		t.Run(name, func(t *testing.T) {
-			setupDB(t)
+			app := newTestApp(t)
 			for _, item := range []string{"Lunch", "Dinner"} {
-				post(addExpenseItemHandler, url.Values{
+				post(app.addExpenseItemHandler, url.Values{
 					"name": {item}, "timestamp": {time.Now().Format("2006-01-02T15:04")}, "amount": {"5"}, "category_id": {"1"},
 				})
 			}
-			if w := post(deleteExpenseItemHandler, url.Values{"id": {tc.id}}); w.Code != tc.wantStatus {
+			if w := post(app.deleteExpenseItemHandler, url.Values{"id": {tc.id}}); w.Code != tc.wantStatus {
 				t.Errorf("got status %d, want %d", w.Code, tc.wantStatus)
 			}
-			if n := countRows(t, "expense_items"); n != tc.wantRows {
+			if n := app.countRows(t, "expense_items"); n != tc.wantRows {
 				t.Errorf("got %d expense items, want %d", n, tc.wantRows)
 			}
-			if home := getHome(); !strings.Contains(home, "Dinner") || strings.Contains(home, "Lunch") != (tc.wantRows == 2) {
+			if home := app.getHome(); !strings.Contains(home, "Dinner") || strings.Contains(home, "Lunch") != (tc.wantRows == 2) {
 				t.Error("home page does not match the remaining items")
 			}
 		})
@@ -114,18 +114,18 @@ func TestDeleteExpenseItem(t *testing.T) {
 // TestEditCannotMoveExpenseOutOfRange checks an edit to an old date is refused, and
 // that the date inputs are limited to the same range.
 func TestEditCannotMoveExpenseOutOfRange(t *testing.T) {
-	setupDB(t)
+	app := newTestApp(t)
 	saved := url.Values{
 		"id": {"1"}, "name": {"Lunch"}, "timestamp": {currentMonth() + "-01T10:00"}, "amount": {"5"}, "category_id": {"2"},
 	}
-	post(addExpenseItemHandler, saved)
+	post(app.addExpenseItemHandler, saved)
 	moved := maps.Clone(saved)
 	moved.Set("timestamp", "2024-05-01T10:00")
-	w := post(editExpenseItemHandler, moved)
+	w := post(app.editExpenseItemHandler, moved)
 	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), `<small id="edit-timestamp-error">Enter a date from `) {
 		t.Errorf("got status %d, want %d with a date error", w.Code, http.StatusUnprocessableEntity)
 	}
-	if form, err := loadExpenseForm(1); err != nil || form.Timestamp != saved.Get("timestamp") {
+	if form, err := app.loadExpenseForm(1); err != nil || form.Timestamp != saved.Get("timestamp") {
 		t.Errorf("got date %s, %v, want it unchanged", form.Timestamp, err)
 	}
 	earliest, latest := dateRange(time.Now())
@@ -137,14 +137,14 @@ func TestEditCannotMoveExpenseOutOfRange(t *testing.T) {
 
 // TestEditFormIsFilledIn checks the edit page shows the saved values.
 func TestEditFormIsFilledIn(t *testing.T) {
-	setupDB(t)
+	app := newTestApp(t)
 	timestamp := time.Now().Format("2006-01-02T15:04")
-	post(addExpenseItemHandler, url.Values{
+	post(app.addExpenseItemHandler, url.Values{
 		"name": {"Lunch"}, "description": {"Soup"}, "timestamp": {timestamp}, "amount": {"5.5"}, "category_id": {"1"},
 	})
 	for id, wantStatus := range map[string]int{"1": http.StatusOK, "999": http.StatusNotFound, "x": http.StatusBadRequest} {
 		w := httptest.NewRecorder()
-		editExpenseItemHandler(w, httptest.NewRequest(http.MethodGet, "/edit-expense-item?id="+id, nil))
+		app.editExpenseItemHandler(w, httptest.NewRequest(http.MethodGet, "/edit-expense-item?id="+id, nil))
 		if w.Code != wantStatus {
 			t.Errorf("id %s: got status %d, want %d", id, w.Code, wantStatus)
 		}
@@ -160,7 +160,7 @@ func TestEditFormIsFilledIn(t *testing.T) {
 			}
 		}
 	}
-	if home := getHome(); strings.Contains(home, `class="editing"`) {
+	if home := app.getHome(); strings.Contains(home, `class="editing"`) {
 		t.Error("home page shows a row being edited")
 	}
 }
@@ -177,17 +177,17 @@ func TestEditExpenseItem(t *testing.T) {
 		"non-numeric ID": {"x", "9.99", http.StatusBadRequest},
 	} {
 		t.Run(name, func(t *testing.T) {
-			setupDB(t)
+			app := newTestApp(t)
 			timestamp := time.Now().Format("2006-01-02T15:04")
-			if _, err := db.Exec("INSERT INTO categories (name) VALUES ('Travel')"); err != nil {
+			if _, err := app.db.Exec("INSERT INTO categories (name) VALUES ('Travel')"); err != nil {
 				t.Fatal(err)
 			}
 			for range 2 {
-				post(addExpenseItemHandler, url.Values{
+				post(app.addExpenseItemHandler, url.Values{
 					"name": {"Lunch"}, "timestamp": {timestamp}, "amount": {"5"}, "category_id": {"1"},
 				})
 			}
-			w := post(editExpenseItemHandler, url.Values{
+			w := post(app.editExpenseItemHandler, url.Values{
 				"id": {tc.id}, "name": {"Train"}, "description": {"Return"}, "timestamp": {earlierMonth() + "-27T08:00"},
 				"amount": {tc.amount}, "category_id": {"2"},
 			})
@@ -209,7 +209,7 @@ func TestEditExpenseItem(t *testing.T) {
 			other := original
 			other.ID = 2
 			for _, want := range []ExpenseForm{want, other} {
-				got, err := loadExpenseForm(want.ID)
+				got, err := app.loadExpenseForm(want.ID)
 				if err != nil || !reflect.DeepEqual(got, want) {
 					t.Errorf("got %+v, %v, want %+v", got, err, want)
 				}
@@ -222,21 +222,21 @@ func TestEditExpenseItem(t *testing.T) {
 func TestCategoryDisappearsDuringSave(t *testing.T) {
 	for _, operation := range []string{"INSERT", "UPDATE"} {
 		t.Run(operation, func(t *testing.T) {
-			setupDB(t)
+			app := newTestApp(t)
 			values := url.Values{
 				"name": {"Lunch"}, "timestamp": {currentMonth() + "-01T12:00"}, "amount": {"5"}, "category_id": {"1"},
 			}
-			if w := post(addExpenseItemHandler, values); w.Code != http.StatusSeeOther {
+			if w := post(app.addExpenseItemHandler, values); w.Code != http.StatusSeeOther {
 				t.Fatal(w.Code)
 			}
-			post(setBudgetHandler, url.Values{"month": {currentMonth()}, "amount": {"10"}})
-			handler := addExpenseItemHandler
+			post(app.setBudgetHandler, url.Values{"month": {currentMonth()}, "amount": {"10"}})
+			handler := app.addExpenseItemHandler
 			if operation == "UPDATE" {
-				handler = editExpenseItemHandler
+				handler = app.editExpenseItemHandler
 				values.Set("id", "1")
 			}
 			// A trigger makes the category disappear after validation without relying on goroutine timing.
-			if _, err := db.Exec(`CREATE TRIGGER remove_category BEFORE ` + operation + ` ON expense_items
+			if _, err := app.db.Exec(`CREATE TRIGGER remove_category BEFORE ` + operation + ` ON expense_items
 				BEGIN DELETE FROM categories WHERE id = NEW.category_id; END`); err != nil {
 				t.Fatal(err)
 			}
@@ -247,11 +247,11 @@ func TestCategoryDisappearsDuringSave(t *testing.T) {
 				!strings.Contains(w.Body.String(), `value="20"`) {
 				t.Errorf("expected category error and submitted amount, got status %d", w.Code)
 			}
-			form, err := loadExpenseForm(1)
-			if err != nil || form.Amount != "5.00" || form.CategoryID != 1 || countRows(t, "expense_items") != 1 {
+			form, err := app.loadExpenseForm(1)
+			if err != nil || form.Amount != "5.00" || form.CategoryID != 1 || app.countRows(t, "expense_items") != 1 {
 				t.Errorf("expenses changed after rejected save: %+v, %v", form, err)
 			}
-			checkBalance(t, operation, currentMonth(), 5, 0)
+			app.checkBalance(t, operation, currentMonth(), 5, 0)
 		})
 	}
 }

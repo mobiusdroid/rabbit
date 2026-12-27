@@ -77,7 +77,7 @@ type TrendChart struct {
 
 // loadHistory returns the months in slots with their saved amounts. The error is
 // non-nil if the query fails.
-func loadHistory(slots []MonthSlot) ([]HistoryMonth, error) {
+func (app *App) loadHistory(slots []MonthSlot) ([]HistoryMonth, error) {
 	months := make([]HistoryMonth, len(slots))
 	indexByMonth := map[string]int{}
 	for i := range months {
@@ -85,7 +85,7 @@ func loadHistory(slots []MonthSlot) ([]HistoryMonth, error) {
 		indexByMonth[months[i].Start.Format("2006-01")] = i
 	}
 
-	rows, err := db.Query("SELECT month, has_budget, amount, spent, surplus, deficit FROM monthly_budget WHERE month BETWEEN ? AND ?",
+	rows, err := app.db.Query("SELECT month, has_budget, amount, spent, surplus, deficit FROM monthly_budget WHERE month BETWEEN ? AND ?",
 		months[0].Start.Format("2006-01"), months[len(months)-1].Start.Format("2006-01"))
 	if err != nil {
 		return nil, err
@@ -150,13 +150,13 @@ func newHistoryChart(months []HistoryMonth) HistoryChart {
 // category, oldest category first, and the index of the first month since expenses
 // were first recorded, or len(slots) if there are none. The error is non-nil if the
 // query fails.
-func loadCategoryTrends(slots []MonthSlot) ([]CategoryTrend, int, error) {
+func (app *App) loadCategoryTrends(slots []MonthSlot) ([]CategoryTrend, int, error) {
 	indexByMonth := map[string]int{}
 	for i, slot := range slots {
 		indexByMonth[slot.Start.Format("2006-01")] = i
 	}
 
-	rows, err := db.Query(`SELECT c.id, c.name, COALESCE(substr(e.timestamp, 1, 7), '') AS month, COALESCE(SUM(e.amount), 0)
+	rows, err := app.db.Query(`SELECT c.id, c.name, COALESCE(substr(e.timestamp, 1, 7), '') AS month, COALESCE(SUM(e.amount), 0)
 		FROM categories c
 		LEFT JOIN expense_items e ON e.category_id = c.id AND substr(e.timestamp, 1, 7) <= ?
 		GROUP BY c.id, month

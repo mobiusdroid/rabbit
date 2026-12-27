@@ -16,8 +16,6 @@ import (
 
 const dbFileName = "expenses.db"
 
-var db *sql.DB
-
 // Identifies the default category, which can be renamed but not deleted.
 const defaultCategorySlug = "uncategorized"
 
@@ -216,8 +214,8 @@ func ensureDefaultCategory(conn *sql.DB) error {
 // balances. expenseID identifies the original expense for edits and deletes,
 // or is nil for inserts and budgets. month is the destination or budget month
 // (YYYY-MM), empty for deletes. Any failure rolls back the write and returns the error.
-func execAndUpdateBalances(expenseID *int, month, query string, args ...any) error {
-	tx, err := db.Begin()
+func (app *App) execAndUpdateBalances(expenseID *int, month, query string, args ...any) error {
+	tx, err := app.db.Begin()
 	if err != nil {
 		return err
 	}

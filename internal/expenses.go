@@ -36,7 +36,7 @@ type ExpenseForm struct {
 // newExpenseForm reads an expense item from the parsed form of r and returns
 // it with any validation errors. The error is non-nil only if the category
 // lookup fails.
-func newExpenseForm(r *http.Request) (ExpenseForm, error) {
+func (app *App) newExpenseForm(r *http.Request) (ExpenseForm, error) {
 	form := ExpenseForm{
 		Name:        strings.TrimSpace(r.PostFormValue("name")),
 		Description: strings.TrimSpace(r.PostFormValue("description")),
@@ -62,7 +62,7 @@ func newExpenseForm(r *http.Request) (ExpenseForm, error) {
 
 	// Report a missing category alongside any other field errors before attempting a write.
 	var exists bool
-	if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM categories WHERE id = ?)", id).Scan(&exists); err != nil {
+	if err := app.db.QueryRow("SELECT EXISTS(SELECT 1 FROM categories WHERE id = ?)", id).Scan(&exists); err != nil {
 		return form, err
 	}
 	if !exists {
@@ -73,10 +73,10 @@ func newExpenseForm(r *http.Request) (ExpenseForm, error) {
 
 // loadExpenseForm returns a form filled in with the saved expense item id. The
 // error is sql.ErrNoRows if there is no such item, or any other query failure.
-func loadExpenseForm(id int) (ExpenseForm, error) {
+func (app *App) loadExpenseForm(id int) (ExpenseForm, error) {
 	form := ExpenseForm{ID: id}
 	var amount float64
-	err := db.QueryRow(`SELECT name, COALESCE(description, ''), timestamp, amount, COALESCE(category_id, 0)
+	err := app.db.QueryRow(`SELECT name, COALESCE(description, ''), timestamp, amount, COALESCE(category_id, 0)
 		FROM expense_items WHERE id = ?`, id).
 		Scan(&form.Name, &form.Description, &form.Timestamp, &amount, &form.CategoryID)
 	if err != nil {
@@ -94,7 +94,7 @@ func loadExpenseForm(id int) (ExpenseForm, error) {
 // addExpenseItemHandler saves the expense item submitted in r and redirects
 // through w to the month it is dated in, so the new item is visible. Invalid input
 // redisplays the form with errors instead.
-func addExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
+func (app *App) addExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
@@ -104,13 +104,13 @@ func addExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	month, _ := selectMonth(r.FormValue("month"))
 
-	form, err := newExpenseForm(r)
+	form, err := app.newExpenseForm(r)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	if len(form.Errors) == 0 {
-		err = execAndUpdateBalances(nil, form.Timestamp[:len("2006-01")],
+		err = app.execAndUpdateBalances(nil, form.Timestamp[:len("2006-01")],
 			"INSERT INTO expense_items (name, description, timestamp, amount, category_id) VALUES (?, ?, ?, ?, ?)",
 			form.Name, form.Description, form.Timestamp, form.Amount, form.CategoryID)
 		if isForeignKeyViolation(err) {
@@ -121,7 +121,7 @@ func addExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(form.Errors) > 0 {
-		renderHome(w, http.StatusUnprocessableEntity, HomePage{Month: month, ExpenseForm: form})
+		app.renderHome(w, http.StatusUnprocessableEntity, HomePage{Month: month, ExpenseForm: form})
 		return
 	}
 
@@ -132,7 +132,7 @@ func addExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
 // writes the home page to w with the item's row as a form, and a POST saves the
 // submitted changes and redirects home. Invalid input redisplays the form with
 // errors, a non-numeric ID gets status 400, and an unknown one 404.
-func editExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
+func (app *App) editExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
 	if !parsePostForm(w, r) {
 		return
 	}
@@ -143,7 +143,7 @@ func editExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	saved, err := loadExpenseForm(id)
+	saved, err := app.loadExpenseForm(id)
 	if errors.Is(err, sql.ErrNoRows) {
 		http.Error(w, "Expense item not found", http.StatusNotFound)
 		return
@@ -152,18 +152,18 @@ func editExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method != http.MethodPost {
-		renderHome(w, http.StatusOK, HomePage{Month: month, EditForm: saved})
+		app.renderHome(w, http.StatusOK, HomePage{Month: month, EditForm: saved})
 		return
 	}
 
-	form, err := newExpenseForm(r)
+	form, err := app.newExpenseForm(r)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	form.ID = id
 	if len(form.Errors) == 0 {
-		err = execAndUpdateBalances(&id, form.Timestamp[:len("2006-01")],
+		err = app.execAndUpdateBalances(&id, form.Timestamp[:len("2006-01")],
 			"UPDATE expense_items SET name = ?, description = ?, timestamp = ?, amount = ?, category_id = ? WHERE id = ?",
 			form.Name, form.Description, form.Timestamp, form.Amount, form.CategoryID, id)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -178,7 +178,7 @@ func editExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(form.Errors) > 0 {
-		renderHome(w, http.StatusUnprocessableEntity, HomePage{Month: month, EditForm: form})
+		app.renderHome(w, http.StatusUnprocessableEntity, HomePage{Month: month, EditForm: form})
 		return
 	}
 
@@ -187,7 +187,7 @@ func editExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
 
 // deleteExpenseItemHandler deletes the expense item whose ID is submitted in r
 // and redirects home through w. A non-numeric ID is answered with status 400.
-func deleteExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
+func (app *App) deleteExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
@@ -203,7 +203,7 @@ func deleteExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// A missing row is not an error: a double click or stale tab already got its wish.
-	if err := execAndUpdateBalances(&id, "", "DELETE FROM expense_items WHERE id = ?", id); err != nil {
+	if err := app.execAndUpdateBalances(&id, "", "DELETE FROM expense_items WHERE id = ?", id); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}

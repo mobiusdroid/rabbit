@@ -15,7 +15,6 @@ import (
 // TestOldDatabaseGainsBalances checks openDB upgrades a table without the columns.
 func TestOldDatabaseGainsBalances(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "old.db")
-	setupDB(t)
 	old, err := openDB(path)
 	if err != nil {
 		t.Fatal(err)
@@ -34,10 +33,8 @@ func TestOldDatabaseGainsBalances(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		previous := db
-		db = conn
-		checkBalance(t, step, "2026-11", 0, 4.5)
-		db = previous
+		app := &App{db: conn}
+		app.checkBalance(t, step, "2026-11", 0, 4.5)
 		conn.Close()
 	}
 }
@@ -199,10 +196,10 @@ func TestLocateChosenDB(t *testing.T) {
 
 // TestForeignKeysOnEveryConnection checks that newly opened pool connections also reject orphaned expenses.
 func TestForeignKeysOnEveryConnection(t *testing.T) {
-	setupDB(t)
+	app := newTestApp(t)
 	ctx := t.Context()
 	for i := range 2 {
-		conn, err := db.Conn(ctx)
+		conn, err := app.db.Conn(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -298,10 +295,8 @@ func TestBudgetUpgrade(t *testing.T) {
 			t.Fatalf("got budget %d, %v, want 50", amount, err)
 		}
 		if !explicit {
-			previous := db
-			db = conn
-			w := post(setBudgetHandler, url.Values{"month": {month}, "amount": {"0"}})
-			db = previous
+			app := &App{db: conn}
+			w := post(app.setBudgetHandler, url.Values{"month": {month}, "amount": {"0"}})
 			if w.Code != http.StatusSeeOther {
 				t.Fatal(w.Code)
 			}

@@ -26,10 +26,11 @@ go test -race ./...              # what CI runs; catches data races
 go test -run Budget ./...        # just the tests whose names match
 ```
 
-Each test opens its own throwaway database in a temporary directory, so the tests never
-touch your own data.
+Use `app := newTestApp(t)` for database-backed handler tests. Each instance uses
+a temporary database with the default category and Food. Test cleanup closes its pool.
+Tests can run separate instances in parallel without sharing data.
 
-`internal/architecture_test.go` fails if a function, route, table, template or static file is in the
+`internal/architecture_test.go` fails if a function, method, route, table, template or static file is in the
 code but not in the diagram in [ARCHITECTURE.md](ARCHITECTURE.md), or the other way round.
 When you add or remove one, update the diagram in the same change.
 

@@ -10,12 +10,12 @@ import (
 
 // TestLoadHistory checks the 12 month range and the totals, across a year boundary.
 func TestLoadHistory(t *testing.T) {
-	setupDB(t)
-	if _, err := db.Exec(`INSERT INTO monthly_budget (month, amount, spent, surplus, deficit) VALUES
+	app := newTestApp(t)
+	if _, err := app.db.Exec(`INSERT INTO monthly_budget (month, amount, spent, surplus, deficit) VALUES
 		('2025-03', 1, 1, 0, 0), ('2025-04', 100, 74.5, 25.5, 0), ('2026-03', 100, 120, 0, 20), ('2026-04', 1, 1, 0, 0)`); err != nil {
 		t.Fatal(err)
 	}
-	months, err := loadHistory(monthSlots(time.Date(2026, 3, 31, 12, 0, 0, 0, time.UTC)))
+	months, err := app.loadHistory(monthSlots(time.Date(2026, 3, 31, 12, 0, 0, 0, time.UTC)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,9 +67,9 @@ func TestNewHistoryChart(t *testing.T) {
 // TestLoadCategoryTrends checks amounts land in the right month and category, and
 // where the lines start.
 func TestLoadCategoryTrends(t *testing.T) {
-	setupDB(t)
+	app := newTestApp(t)
 	slots := monthSlots(time.Date(2026, 3, 31, 12, 0, 0, 0, time.UTC))
-	if _, first, err := loadCategoryTrends(slots); err != nil || first != 12 {
+	if _, first, err := app.loadCategoryTrends(slots); err != nil || first != 12 {
 		t.Errorf("no expenses: got first month %d, %v, want 12", first, err)
 	}
 	for _, tc := range []struct {
@@ -78,15 +78,15 @@ func TestLoadCategoryTrends(t *testing.T) {
 	}{
 		{"2026-04-01T00:00", 12}, {"2026-03-31T23:59", 11}, {"2025-06-01T00:00", 2}, {"2025-06-02T00:00", 2}, {"2025-03-31T23:59", 0},
 	} {
-		if _, err := db.Exec("INSERT INTO expense_items (name, timestamp, amount, category_id) VALUES ('Gum', ?, 0.1, 2)", tc.timestamp); err != nil {
+		if _, err := app.db.Exec("INSERT INTO expense_items (name, timestamp, amount, category_id) VALUES ('Gum', ?, 0.1, 2)", tc.timestamp); err != nil {
 			t.Fatal(err)
 		}
-		if _, first, err := loadCategoryTrends(slots); err != nil || first != tc.wantFirst {
+		if _, first, err := app.loadCategoryTrends(slots); err != nil || first != tc.wantFirst {
 			t.Errorf("after %s: got first month %d, %v, want %d", tc.timestamp, first, err, tc.wantFirst)
 		}
 	}
 
-	trends, _, err := loadCategoryTrends(slots)
+	trends, _, err := app.loadCategoryTrends(slots)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,14 +184,14 @@ func TestNewTrendChart(t *testing.T) {
 
 // TestCategoryTrendIsShown checks the chart appears on the page without a budget.
 func TestCategoryTrendIsShown(t *testing.T) {
-	setupDB(t)
-	if strings.Contains(getHome(), `class="trend-end"`) {
+	app := newTestApp(t)
+	if strings.Contains(app.getHome(), `class="trend-end"`) {
 		t.Error("empty page should not show any lines")
 	}
-	post(addExpenseItemHandler, url.Values{
+	post(app.addExpenseItemHandler, url.Values{
 		"name": {"Gum"}, "timestamp": {currentMonth() + "-01T00:00"}, "amount": {"30"}, "category_id": {"2"},
 	})
-	home := getHome()
+	home := app.getHome()
 	for _, want := range []string{`<i class="series-key series-1"></i>Food`, `<i class="series-key series-1"></i>Food</span> <span>$30.00</span>`} {
 		if !strings.Contains(home, want) {
 			t.Errorf("page is missing %s", want)
@@ -215,20 +215,20 @@ func TestAxis(t *testing.T) {
 
 // TestHistoryIsShown checks the chart appears on the page once there is data.
 func TestHistoryIsShown(t *testing.T) {
-	setupDB(t)
-	if home := getHome(); !strings.Contains(home, "Nothing to show yet") || strings.Contains(home, `class="plot"`) {
+	app := newTestApp(t)
+	if home := app.getHome(); !strings.Contains(home, "Nothing to show yet") || strings.Contains(home, `class="plot"`) {
 		t.Error("empty page should show a message instead of the chart")
 	}
-	post(addExpenseItemHandler, url.Values{
+	post(app.addExpenseItemHandler, url.Values{
 		"name": {"Gum"}, "timestamp": {currentMonth() + "-01T00:00"}, "amount": {"30"}, "category_id": {"1"},
 	})
-	if home := getHome(); !strings.Contains(home, `<path class="no-budget"`) || strings.Contains(home, `class="budget-line"`) {
+	if home := app.getHome(); !strings.Contains(home, `<path class="no-budget"`) || strings.Contains(home, `class="budget-line"`) {
 		t.Error("a month without a budget should have a gray bar and no budget line")
 	} else if !strings.Contains(home, "<td>–</td>") || strings.Contains(home, "<td>$30.00</td>\n                        </tr>") {
 		t.Error("a month without a budget should show a dash as its deficit")
 	}
-	post(setBudgetHandler, url.Values{"month": {currentMonth()}, "amount": {"20"}})
-	home := getHome()
+	post(app.setBudgetHandler, url.Values{"month": {currentMonth()}, "amount": {"20"}})
+	home := app.getHome()
 	for _, want := range []string{`<path class="spent"`, `<path class="over"`, `class="budget-line"`, `<i class="over"></i>Deficit</span> <span>$10.00</span>`, "<td>$10.00</td>"} {
 		if !strings.Contains(home, want) {
 			t.Errorf("page is missing %s", want)

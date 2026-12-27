@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -63,7 +64,12 @@ func TestArchitectureMatchesCode(t *testing.T) {
 		}
 		for _, decl := range parsed.Decls {
 			if fn, ok := decl.(*ast.FuncDecl); ok {
-				functions = append(functions, fn.Name.Name)
+				name := fn.Name.Name
+				if fn.Recv != nil {
+					receiver := types.ExprString(fn.Recv.List[0].Type)
+					name = strings.TrimPrefix(receiver, "*") + "." + name
+				}
+				functions = append(functions, name)
 			}
 		}
 	}
@@ -82,7 +88,7 @@ func TestArchitectureMatchesCode(t *testing.T) {
 		kind           string
 		code, diagrams []string
 	}{
-		{"functions", functions, matches(`"(\w+)\(\)"`, diagram)},
+		{"functions", functions, matches(`"([\w.]+)\(\)"`, diagram)},
 		{"routes", matches(`HandleFunc\("([^"]+)"`, source.String()), matches(`"(?:GET|POST) (/[^"]*)"`, diagram)},
 		{"tables", matches(`CREATE TABLE IF NOT EXISTS (\w+)`, source.String()), matches(`"table (\w+)"`, diagram)},
 		{"templates", templates, matches(`(templates/[\w.-]+)`, diagram)},

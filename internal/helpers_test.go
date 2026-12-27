@@ -10,23 +10,19 @@ import (
 	"time"
 )
 
-// setupDB points the global db at a temporary database with two categories: the
-// default one, ID 1, and Food, ID 2.
-func setupDB(t *testing.T) {
+// newTestApp returns an isolated app with the default category (ID 1) and Food
+// (ID 2). The pool closes automatically when t finishes.
+func newTestApp(t *testing.T) *App {
 	t.Helper()
 	conn, err := openDB(filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	previous := db
-	db = conn
-	t.Cleanup(func() {
-		conn.Close()
-		db = previous
-	})
-	if _, err := db.Exec("INSERT INTO categories (name) VALUES ('Food')"); err != nil {
+	t.Cleanup(func() { conn.Close() })
+	if _, err := conn.Exec("INSERT INTO categories (name) VALUES ('Food')"); err != nil {
 		t.Fatal(err)
 	}
+	return &App{db: conn}
 }
 
 // post submits values to handler and returns the recorded response.
@@ -39,9 +35,9 @@ func post(handler http.HandlerFunc, values url.Values) *httptest.ResponseRecorde
 }
 
 // getHome returns the rendered home page.
-func getHome() string {
+func (app *App) getHome() string {
 	w := httptest.NewRecorder()
-	homeHandler(w, httptest.NewRequest(http.MethodGet, "/", nil))
+	app.homeHandler(w, httptest.NewRequest(http.MethodGet, "/", nil))
 	return w.Body.String()
 }
 
@@ -57,10 +53,10 @@ func earlierMonth() string {
 }
 
 // countRows returns the number of rows in table.
-func countRows(t *testing.T, table string) int {
+func (app *App) countRows(t *testing.T, table string) int {
 	t.Helper()
 	var n int
-	if err := db.QueryRow("SELECT COUNT(*) FROM " + table).Scan(&n); err != nil {
+	if err := app.db.QueryRow("SELECT COUNT(*) FROM " + table).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	return n

@@ -2,6 +2,7 @@
 package internal
 
 import (
+	"database/sql"
 	"fmt"
 	"io/fs"
 	"log"
@@ -23,6 +24,11 @@ const contentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 
 // fs.Sub only fails on an invalid path, and this one is fixed.
 var staticFiles, _ = fs.Sub(assets, "static")
 
+// App shares one SQLite connection pool across the handlers of a single server.
+type App struct {
+	db *sql.DB
+}
+
 // Run opens the database at dbPath, or at the default location if dbPath is empty, and
 // serves the app until the server fails. The error is never nil.
 func Run(dbPath string) error {
@@ -30,31 +36,32 @@ func Run(dbPath string) error {
 	if err != nil {
 		return err
 	}
-	db, err = openDB(dbPath)
+	conn, err := openDB(dbPath)
 	if err != nil {
 		return fmt.Errorf("open database %s: %w", dbPath, err)
 	}
-	defer db.Close()
+	defer conn.Close()
+	app := &App{db: conn}
 
 	log.Println("Server running on http://" + listenAddress)
-	return http.ListenAndServe(listenAddress, newHandler())
+	return http.ListenAndServe(listenAddress, app.newHandler())
 }
 
 // newHandler returns the handler for the whole app: every route, behind the checks
 // that keep other websites from reading or changing the data and that refuse uploads,
 // with security headers on every response.
-func newHandler() http.Handler {
+func (app *App) newHandler() http.Handler {
 	mux := http.NewServeMux()
 
-	mux.HandleFunc("/", homeHandler)
+	mux.HandleFunc("/", app.homeHandler)
 	mux.HandleFunc("/static/", staticHandler)
-	mux.HandleFunc("/add-category", addCategoryHandler)
-	mux.HandleFunc("/edit-category", editCategoryHandler)
-	mux.HandleFunc("/delete-category", deleteCategoryHandler)
-	mux.HandleFunc("/add-expense-item", addExpenseItemHandler)
-	mux.HandleFunc("/edit-expense-item", editExpenseItemHandler)
-	mux.HandleFunc("/delete-expense-item", deleteExpenseItemHandler)
-	mux.HandleFunc("/set-budget", setBudgetHandler)
+	mux.HandleFunc("/add-category", app.addCategoryHandler)
+	mux.HandleFunc("/edit-category", app.editCategoryHandler)
+	mux.HandleFunc("/delete-category", app.deleteCategoryHandler)
+	mux.HandleFunc("/add-expense-item", app.addExpenseItemHandler)
+	mux.HandleFunc("/edit-expense-item", app.editExpenseItemHandler)
+	mux.HandleFunc("/delete-expense-item", app.deleteExpenseItemHandler)
+	mux.HandleFunc("/set-budget", app.setBudgetHandler)
 
 	return addSecurityHeaders(allowLocalhostOnly(http.NewCrossOriginProtection().Handler(refuseUploads(mux))))
 }

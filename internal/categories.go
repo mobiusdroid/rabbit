@@ -49,16 +49,16 @@ func newCategoryForm(r *http.Request) CategoryForm {
 
 // loadCategoryForm returns a form filled in with the saved category id. The error
 // is sql.ErrNoRows if there is no such category, or any other query failure.
-func loadCategoryForm(id int) (CategoryForm, error) {
+func (app *App) loadCategoryForm(id int) (CategoryForm, error) {
 	form := CategoryForm{ID: id}
-	err := db.QueryRow("SELECT name, COALESCE(description, '') FROM categories WHERE id = ?", id).
+	err := app.db.QueryRow("SELECT name, COALESCE(description, '') FROM categories WHERE id = ?", id).
 		Scan(&form.Name, &form.Description)
 	return form, err
 }
 
 // addCategoryHandler saves the category submitted in r and redirects home
 // through w. Invalid input redisplays the form with errors instead.
-func addCategoryHandler(w http.ResponseWriter, r *http.Request) {
+func (app *App) addCategoryHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
@@ -70,7 +70,7 @@ func addCategoryHandler(w http.ResponseWriter, r *http.Request) {
 
 	form := newCategoryForm(r)
 	if len(form.Errors) == 0 {
-		_, err := db.Exec("INSERT INTO categories (name, description) VALUES (?, ?)", form.Name, form.Description)
+		_, err := app.db.Exec("INSERT INTO categories (name, description) VALUES (?, ?)", form.Name, form.Description)
 		if isUniqueViolation(err) {
 			form.Errors["name"] = "A category with this name already exists."
 		} else if err != nil {
@@ -79,7 +79,7 @@ func addCategoryHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(form.Errors) > 0 {
-		renderHome(w, http.StatusUnprocessableEntity, HomePage{Month: month, CategoryForm: form})
+		app.renderHome(w, http.StatusUnprocessableEntity, HomePage{Month: month, CategoryForm: form})
 		return
 	}
 
@@ -90,7 +90,7 @@ func addCategoryHandler(w http.ResponseWriter, r *http.Request) {
 // home page to w with the category's heading as a form, and a POST saves the
 // submitted changes and redirects home. Invalid input redisplays the form with
 // errors, a non-numeric ID gets status 400, and an unknown one 404.
-func editCategoryHandler(w http.ResponseWriter, r *http.Request) {
+func (app *App) editCategoryHandler(w http.ResponseWriter, r *http.Request) {
 	if !parsePostForm(w, r) {
 		return
 	}
@@ -101,7 +101,7 @@ func editCategoryHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	saved, err := loadCategoryForm(id)
+	saved, err := app.loadCategoryForm(id)
 	if errors.Is(err, sql.ErrNoRows) {
 		http.Error(w, "Category not found", http.StatusNotFound)
 		return
@@ -110,14 +110,14 @@ func editCategoryHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method != http.MethodPost {
-		renderHome(w, http.StatusOK, HomePage{Month: month, CategoryEditForm: saved})
+		app.renderHome(w, http.StatusOK, HomePage{Month: month, CategoryEditForm: saved})
 		return
 	}
 
 	form := newCategoryForm(r)
 	form.ID = id
 	if len(form.Errors) == 0 {
-		_, err := db.Exec("UPDATE categories SET name = ?, description = ? WHERE id = ?", form.Name, form.Description, id)
+		_, err := app.db.Exec("UPDATE categories SET name = ?, description = ? WHERE id = ?", form.Name, form.Description, id)
 		if isUniqueViolation(err) {
 			form.Errors["name"] = "A category with this name already exists."
 		} else if err != nil {
@@ -126,7 +126,7 @@ func editCategoryHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(form.Errors) > 0 {
-		renderHome(w, http.StatusUnprocessableEntity, HomePage{Month: month, CategoryEditForm: form})
+		app.renderHome(w, http.StatusUnprocessableEntity, HomePage{Month: month, CategoryEditForm: form})
 		return
 	}
 
@@ -136,8 +136,8 @@ func editCategoryHandler(w http.ResponseWriter, r *http.Request) {
 // deleteCategory moves every expense item of category id to the default category
 // and deletes the category. If either step fails, neither is saved. The error is
 // errDefaultCategory if id is the default category, or any query failure.
-func deleteCategory(id int) error {
-	tx, err := db.Begin()
+func (app *App) deleteCategory(id int) error {
+	tx, err := app.db.Begin()
 	if err != nil {
 		return err
 	}
@@ -162,7 +162,7 @@ func deleteCategory(id int) error {
 // deleteCategoryHandler deletes the category whose ID is submitted in r, keeping
 // its expense items, and redirects home through w. A non-numeric ID or that of the
 // default category is answered with status 400.
-func deleteCategoryHandler(w http.ResponseWriter, r *http.Request) {
+func (app *App) deleteCategoryHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
@@ -177,7 +177,7 @@ func deleteCategoryHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := deleteCategory(id); errors.Is(err, errDefaultCategory) {
+	if err := app.deleteCategory(id); errors.Is(err, errDefaultCategory) {
 		http.Error(w, "The default category cannot be deleted", http.StatusBadRequest)
 		return
 	} else if err != nil {
