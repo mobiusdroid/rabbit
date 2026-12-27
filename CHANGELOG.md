@@ -6,6 +6,8 @@ All notable changes to rabbit are listed here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-27
+
 ### Added
 
 - Choose the local HTTP port with `-port`. The default is still 8080.
@@ -87,6 +89,7 @@ First release.
 - Show total spending vs budget, and whether there's a deficit or surplus
 - Edit/delete categories and expenses; expenses belonging to deleted categories get moved to the default category
 
-[Unreleased]: https://github.com/mobiusdroid/rabbit/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/mobiusdroid/rabbit/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/mobiusdroid/rabbit/releases/tag/v1.0.0
 [0.2.0]: https://github.com/mobiusdroid/rabbit/releases/tag/v0.2.0
 [0.1.0]: https://github.com/mobiusdroid/rabbit/releases/tag/v0.1.0
