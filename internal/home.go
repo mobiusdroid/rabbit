@@ -78,7 +78,7 @@ func (app *App) homeHandler(w http.ResponseWriter, r *http.Request) {
 func (app *App) renderHome(w http.ResponseWriter, status int, page HomePage) {
 	categories, err := app.loadCategoriesWithItems(page.Month)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		serverError(w, "load categories and expenses", err)
 		return
 	}
 
@@ -92,7 +92,7 @@ func (app *App) renderHome(w http.ResponseWriter, status int, page HomePage) {
 
 	page.Budget, err = app.loadBudget(page.Month.Format("2006-01"))
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		serverError(w, "load budget", err)
 		return
 	}
 	if page.Budget.Valid {
@@ -115,14 +115,14 @@ func (app *App) renderHome(w http.ResponseWriter, status int, page HomePage) {
 
 	months, err := app.loadHistory(slots)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		serverError(w, "load spending history", err)
 		return
 	}
 	page.History = newHistoryChart(months)
 
 	trends, first, err := app.loadCategoryTrends(slots)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		serverError(w, "load category trends", err)
 		return
 	}
 	page.Trends = newTrendChart(slots, limitTrends(trends), first)
@@ -130,7 +130,7 @@ func (app *App) renderHome(w http.ResponseWriter, status int, page HomePage) {
 	// Buffered so a template failure can still be reported as a 500.
 	var body bytes.Buffer
 	if err := homeTemplate.Execute(&body, page); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		serverError(w, "render home page", err)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")

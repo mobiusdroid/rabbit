@@ -2,7 +2,6 @@ package internal
 
 import (
 	"bytes"
-	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -78,11 +77,7 @@ func useTempHome(t *testing.T) *bytes.Buffer {
 	t.Setenv("XDG_DATA_HOME", "")
 	t.Chdir(t.TempDir())
 
-	var logged bytes.Buffer
-	previous := log.Writer()
-	log.SetOutput(&logged)
-	t.Cleanup(func() { log.SetOutput(previous) })
-	return &logged
+	return captureLogs(t)
 }
 
 // TestDefaultDBPath checks which directory is used on Linux.

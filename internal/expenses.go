@@ -106,7 +106,7 @@ func (app *App) addExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
 
 	form, err := app.newExpenseForm(r)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		serverError(w, "validate new expense", err)
 		return
 	}
 	if len(form.Errors) == 0 {
@@ -116,7 +116,7 @@ func (app *App) addExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
 		if isForeignKeyViolation(err) {
 			form.Errors["category_id"] = "Choose an existing category."
 		} else if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			serverError(w, "add expense", err)
 			return
 		}
 	}
@@ -148,7 +148,7 @@ func (app *App) editExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Expense item not found", http.StatusNotFound)
 		return
 	} else if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		serverError(w, "load expense", err)
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -158,7 +158,7 @@ func (app *App) editExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
 
 	form, err := app.newExpenseForm(r)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		serverError(w, "validate edited expense", err)
 		return
 	}
 	form.ID = id
@@ -173,7 +173,7 @@ func (app *App) editExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
 		if isForeignKeyViolation(err) {
 			form.Errors["category_id"] = "Choose an existing category."
 		} else if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			serverError(w, "edit expense", err)
 			return
 		}
 	}
@@ -204,7 +204,7 @@ func (app *App) deleteExpenseItemHandler(w http.ResponseWriter, r *http.Request)
 
 	// A missing row is not an error: a double click or stale tab already got its wish.
 	if err := app.execAndUpdateBalances(&id, "", "DELETE FROM expense_items WHERE id = ?", id); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		serverError(w, "delete expense", err)
 		return
 	}
 

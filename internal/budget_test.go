@@ -281,8 +281,13 @@ func TestBalanceMoveRollback(t *testing.T) {
 	}
 	values.Set("timestamp", earlier+"-01T00:00")
 	values.Set("amount", "20")
-	if w := post(app.editExpenseItemHandler, values); w.Code != http.StatusInternalServerError {
-		t.Fatal(w.Code)
+	logged := captureLogs(t)
+	w := post(app.editExpenseItemHandler, values)
+	if w.Code != http.StatusInternalServerError || strings.Contains(w.Body.String(), "failed balance") {
+		t.Fatalf("unexpected response: %d %q", w.Code, w.Body.String())
+	}
+	if !strings.Contains(logged.String(), "edit expense") || !strings.Contains(logged.String(), "failed balance") {
+		t.Errorf("missing balance failure in log: %q", logged.String())
 	}
 	form, err := app.loadExpenseForm(1)
 	if err != nil || form.Timestamp != current+"-01T00:00" || form.Amount != "10.00" {

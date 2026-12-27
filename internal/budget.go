@@ -56,7 +56,7 @@ func (app *App) setBudgetHandler(w http.ResponseWriter, r *http.Request) {
 		ON CONFLICT (month) DO UPDATE SET amount = excluded.amount, has_budget = 1`,
 		value, form.Amount)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		serverError(w, "save budget", err)
 		return
 	}
 

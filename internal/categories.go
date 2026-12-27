@@ -74,7 +74,7 @@ func (app *App) addCategoryHandler(w http.ResponseWriter, r *http.Request) {
 		if isUniqueViolation(err) {
 			form.Errors["name"] = "A category with this name already exists."
 		} else if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			serverError(w, "add category", err)
 			return
 		}
 	}
@@ -106,7 +106,7 @@ func (app *App) editCategoryHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Category not found", http.StatusNotFound)
 		return
 	} else if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		serverError(w, "load category", err)
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -121,7 +121,7 @@ func (app *App) editCategoryHandler(w http.ResponseWriter, r *http.Request) {
 		if isUniqueViolation(err) {
 			form.Errors["name"] = "A category with this name already exists."
 		} else if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			serverError(w, "edit category", err)
 			return
 		}
 	}
@@ -181,7 +181,7 @@ func (app *App) deleteCategoryHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "The default category cannot be deleted", http.StatusBadRequest)
 		return
 	} else if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		serverError(w, "delete category", err)
 		return
 	}
 

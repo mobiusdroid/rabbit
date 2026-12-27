@@ -64,6 +64,7 @@ flowchart TD
     editExpenseItemHandler -- "row as form" --> renderHome
     editCategoryHandler -- "heading as form" --> renderHome
     addCategoryHandler & editCategoryHandler & addExpenseItemHandler & editExpenseItemHandler & setBudgetHandler -- "invalid input (422)" --> renderHome
+    renderHome & addCategoryHandler & editCategoryHandler & deleteCategoryHandler & addExpenseItemHandler & editExpenseItemHandler & deleteExpenseItemHandler & setBudgetHandler -- "unexpected failure (500)" --> serverError["serverError()"]
     renderHome --> loadCategoriesWithItems["App.loadCategoriesWithItems()"]
     renderHome --> loadBudget["App.loadBudget()"]
     homeHandler & addCategoryHandler & editCategoryHandler & addExpenseItemHandler & editExpenseItemHandler & setBudgetHandler --> selectMonth["selectMonth()"]
@@ -207,6 +208,13 @@ category's heading as the form.
 form. A small script, `static/app.js`, fetches it and swaps in only the expense
 list, month total and charts, so the page does not reload. Without the script, the same links
 and form work through normal page loads.
+
+## Server errors
+
+When a database operation or template render fails unexpectedly, `serverError()`
+logs a fixed operation name and the underlying error. It sends a generic HTTP 500
+message to the browser. Expected client errors keep their specific status codes
+and messages, including field errors on rejected forms.
 
 ## Input validation
 

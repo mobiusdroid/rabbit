@@ -13,6 +13,8 @@ All notable changes to rabbit are listed here. The format follows
 
 ### Fixed
 
+- Keep database and template error details in the server log and show a generic
+  message in the browser.
 - Require a valid month when saving a budget to prevent unintended updates to the current month.
 - Show spending without a budget separately from spending against a $0 budget.
   Earlier versions stored both the same way. Existing zero amounts are treated as unset.

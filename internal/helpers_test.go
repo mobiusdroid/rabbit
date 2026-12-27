@@ -1,6 +1,8 @@
 package internal
 
 import (
+	"bytes"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -60,4 +62,15 @@ func (app *App) countRows(t *testing.T, table string) int {
 		t.Fatal(err)
 	}
 	return n
+}
+
+// captureLogs returns the standard log output until t finishes. Tests using
+// this helper must run sequentially because the standard logger is shared.
+func captureLogs(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var logged bytes.Buffer
+	previous := log.Writer()
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(previous) })
+	return &logged
 }

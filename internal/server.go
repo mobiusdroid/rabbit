@@ -66,6 +66,13 @@ func (app *App) newHandler() http.Handler {
 	return addSecurityHeaders(allowLocalhostOnly(http.NewCrossOriginProtection().Handler(refuseUploads(mux))))
 }
 
+// serverError logs the failed operation and its cause err, then writes a generic
+// 500 response to w. Callers supply a fixed operation name to keep request data out of logs.
+func serverError(w http.ResponseWriter, operation string, err error) {
+	log.Printf("%s: %v", operation, err)
+	http.Error(w, "Something went wrong. Please try again.", http.StatusInternalServerError)
+}
+
 // addSecurityHeaders returns a handler that tells browsers to limit what the responses
 // of next can do, and then passes every request to next.
 func addSecurityHeaders(next http.Handler) http.Handler {
