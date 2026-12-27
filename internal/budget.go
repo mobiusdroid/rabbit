@@ -52,9 +52,9 @@ func setBudgetHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err := execAndUpdateBalances(`INSERT INTO monthly_budget (month, amount) VALUES (?, ?)
+	err := execAndUpdateBalances(nil, value, `INSERT INTO monthly_budget (month, amount) VALUES (?, ?)
 		ON CONFLICT (month) DO UPDATE SET amount = excluded.amount, has_budget = 1`,
-		month.Format("2006-01"), form.Amount)
+		value, form.Amount)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return

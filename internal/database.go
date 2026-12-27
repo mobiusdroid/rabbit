@@ -21,21 +21,18 @@ var db *sql.DB
 // Identifies the default category, which can be renamed but not deleted.
 const defaultCategorySlug = "uncategorized"
 
-// Recomputing every month, rather than adjusting one, keeps the saved balances
-// right when an edit moves an expense from one month to another. Months with
-// expenses but no budget still need a history row to record spending.
+// Callers supply the affected months so startup repairs and individual saves
+// use the same rounding rules. Date ranges let SQLite use the timestamp index.
 const updateBalancesSQL = `
-	INSERT INTO monthly_budget (month, amount, has_budget)
-	SELECT DISTINCT substr(timestamp, 1, 7), 0, 0 FROM expense_items
-	WHERE substr(timestamp, 1, 7) NOT IN (SELECT month FROM monthly_budget);
 	UPDATE monthly_budget
 	SET spent = balances.total,
 		surplus = CASE WHEN has_budget THEN MAX(ROUND(amount - balances.total, 2), 0) ELSE 0 END,
 		deficit = CASE WHEN has_budget THEN MAX(ROUND(balances.total - amount, 2), 0) ELSE 0 END
 	FROM (
 		SELECT b.id, ROUND(COALESCE(SUM(e.amount), 0), 2) AS total
-		FROM monthly_budget b
-		LEFT JOIN expense_items e ON substr(e.timestamp, 1, 7) = b.month
+		FROM affected b
+		LEFT JOIN expense_items e ON e.timestamp >= b.month || '-01'
+			AND e.timestamp < date(b.month || '-01', '+1 month')
 		GROUP BY b.id
 	) AS balances
 	WHERE monthly_budget.id = balances.id`
@@ -127,6 +124,7 @@ func openDB(path string) (*sql.DB, error) {
 		category_id INTEGER,
 		FOREIGN KEY (category_id) REFERENCES categories(id)
 	);
+	CREATE INDEX IF NOT EXISTS expense_timestamp_amount ON expense_items(timestamp, amount);
 	CREATE TABLE IF NOT EXISTS monthly_budget (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		month TEXT UNIQUE NOT NULL,
@@ -186,7 +184,11 @@ func addBalanceColumns(conn *sql.DB) error {
 			return err
 		}
 	}
-	if _, err := tx.Exec(updateBalancesSQL); err != nil {
+	if _, err := tx.Exec(`
+		INSERT INTO monthly_budget (month, amount, has_budget)
+		SELECT DISTINCT substr(timestamp, 1, 7), 0, 0 FROM expense_items
+		WHERE substr(timestamp, 1, 7) NOT IN (SELECT month FROM monthly_budget);
+		WITH affected AS (SELECT id, month FROM monthly_budget)` + updateBalancesSQL); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -210,21 +212,40 @@ func ensureDefaultCategory(conn *sql.DB) error {
 	return err
 }
 
-// execAndUpdateBalances runs query, a write to expense_items or monthly_budget,
-// with args and then updates the surplus and deficit of every month, adding a
-// history row for any month that has expenses but no budget.
-// If either step fails, neither is saved and the error is returned.
-func execAndUpdateBalances(query string, args ...any) error {
+// execAndUpdateBalances runs query with args and refreshes only the affected
+// balances. expenseID identifies the original expense for edits and deletes,
+// or is nil for inserts and budgets. month is the destination or budget month
+// (YYYY-MM), empty for deletes. Any failure rolls back the write and returns the error.
+func execAndUpdateBalances(expenseID *int, month, query string, args ...any) error {
 	tx, err := db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 
+	// The form can be stale if another tab moved the expense before this save.
+	var original string
+	if expenseID != nil {
+		err := tx.QueryRow("SELECT substr(timestamp, 1, 7) FROM expense_items WHERE id = ?", *expenseID).Scan(&original)
+		if errors.Is(err, sql.ErrNoRows) && month == "" {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	}
 	if _, err := tx.Exec(query, args...); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(updateBalancesSQL); err != nil {
+	if month != "" && month != original {
+		if _, err := tx.Exec(`INSERT INTO monthly_budget (month, amount, has_budget)
+			SELECT ?1, 0, 0 WHERE NOT EXISTS (SELECT 1 FROM monthly_budget WHERE month = ?1)`, month); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(`WITH affected AS (
+		SELECT id, month FROM monthly_budget WHERE month IN (NULLIF(?, ''), NULLIF(?, ''))
+	)`+updateBalancesSQL, original, month); err != nil {
 		return err
 	}
 	return tx.Commit()

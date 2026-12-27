@@ -162,6 +162,12 @@ Each row records total spending in `spent`. Without a budget, both `surplus` and
 An explicit $0 budget makes all spending a deficit. Every change to a budget or
 expense updates these totals in the same transaction, using the expense date.
 
+For edits and deletes, `execAndUpdateBalances()` reads the original month inside
+the transaction. An edit that moves an expense updates both months. Other saves
+recalculate just one month. The index on `expense_items(timestamp, amount)` lets
+SQLite sum spending between the first of that month and the first of the next.
+Startup still rebuilds all months to repair any missing or stale history.
+
 On upgrade, `addBalanceColumns()` rebuilds spending from expenses and treats legacy
 zero amounts as unset. Older databases stored the same value for automatic rows
 and intentional zero budgets. Save $0 again to mark a month as explicitly budgeted.

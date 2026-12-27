@@ -6,6 +6,11 @@ All notable changes to rabbit are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Recalculate only the affected monthly balances when saving expenses or budgets.
+  Moving an expense between months updates both balances.
+
 ### Fixed
 
 - Require a valid month when saving a budget to prevent unintended updates to the current month.

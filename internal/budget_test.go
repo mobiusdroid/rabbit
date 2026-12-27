@@ -109,8 +109,8 @@ func checkBalance(t *testing.T, step, month string, wantSurplus, wantDeficit flo
 func TestBalanceIsSaved(t *testing.T) {
 	setupDB(t)
 	month := currentMonth()
-	if _, err := db.Exec("INSERT INTO monthly_budget (month, amount) VALUES (?, 50)", earlierMonth()); err != nil {
-		t.Fatal(err)
+	if w := post(setBudgetHandler, url.Values{"month": {earlierMonth()}, "amount": {"50"}}); w.Code != http.StatusSeeOther {
+		t.Fatal(w.Code)
 	}
 	expense := func(id, month, amount string) url.Values {
 		return url.Values{
@@ -218,5 +218,77 @@ func TestZeroBudgetWithoutSpending(t *testing.T) {
 	post(setBudgetHandler, url.Values{"month": {currentMonth()}, "amount": {"0"}})
 	if home := getHome(); !strings.Contains(home, "of $0.00 budget") || !strings.Contains(home, "<td>$0.00</td>") {
 		t.Error("missing zero budget in summary or history")
+	}
+}
+
+// TestBalanceUpdateScope checks which months are actually recalculated, including unchanged totals.
+func TestBalanceUpdateScope(t *testing.T) {
+	setupDB(t)
+	current, earlier := currentMonth(), earlierMonth()
+	// Observing writes catches a full rebuild even if every unrelated value stays correct.
+	if _, err := db.Exec(`
+		INSERT INTO monthly_budget (month, amount) VALUES ('2000-01', 100), (?, 50);
+		CREATE TABLE balance_updates (month TEXT);
+		CREATE TRIGGER log_balance AFTER UPDATE OF spent ON monthly_budget
+		BEGIN INSERT INTO balance_updates VALUES (NEW.month); END`, current); err != nil {
+		t.Fatal(err)
+	}
+	expense := func(month, amount string) url.Values {
+		return url.Values{"id": {"1"}, "name": {"Lunch"}, "timestamp": {month + "-01T00:00"}, "amount": {amount}, "category_id": {"1"}}
+	}
+	for _, tc := range []struct {
+		step    string
+		handler http.HandlerFunc
+		values  url.Values
+		want    string
+	}{
+		{"add", addExpenseItemHandler, expense(current, "10"), current},
+		{"edit", editExpenseItemHandler, expense(current, "15"), current},
+		{"move", editExpenseItemHandler, expense(earlier, "20"), earlier + "," + current},
+		{"budget", setBudgetHandler, url.Values{"month": {earlier}, "amount": {"30"}}, earlier},
+		{"delete", deleteExpenseItemHandler, url.Values{"id": {"1"}}, earlier},
+		{"already deleted", deleteExpenseItemHandler, url.Values{"id": {"1"}}, ""},
+	} {
+		if _, err := db.Exec("DELETE FROM balance_updates"); err != nil {
+			t.Fatal(err)
+		}
+		if w := post(tc.handler, tc.values); w.Code != http.StatusSeeOther {
+			t.Fatalf("%s: got status %d, %s", tc.step, w.Code, w.Body.String())
+		}
+		var got string
+		if err := db.QueryRow("SELECT COALESCE(group_concat(month ORDER BY month), '') FROM balance_updates").Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != tc.want {
+			t.Errorf("%s: recalculated %q, want %q", tc.step, got, tc.want)
+		}
+	}
+	checkBalance(t, "original month", current, 50, 0)
+	checkBalance(t, "destination", earlier, 30, 0)
+}
+
+// TestBalanceMoveRollback checks a failed recalculation rolls back the expense and both months.
+func TestBalanceMoveRollback(t *testing.T) {
+	setupDB(t)
+	current, earlier := currentMonth(), earlierMonth()
+	values := url.Values{"id": {"1"}, "name": {"Lunch"}, "timestamp": {current + "-01T00:00"}, "amount": {"10"}, "category_id": {"1"}}
+	if w := post(addExpenseItemHandler, values); w.Code != http.StatusSeeOther {
+		t.Fatal(w.Code)
+	}
+	if _, err := db.Exec(`CREATE TRIGGER fail_balance BEFORE UPDATE OF spent ON monthly_budget
+		WHEN NEW.spent = 20 BEGIN SELECT RAISE(ABORT, 'failed balance'); END`); err != nil {
+		t.Fatal(err)
+	}
+	values.Set("timestamp", earlier+"-01T00:00")
+	values.Set("amount", "20")
+	if w := post(editExpenseItemHandler, values); w.Code != http.StatusInternalServerError {
+		t.Fatal(w.Code)
+	}
+	form, err := loadExpenseForm(1)
+	if err != nil || form.Timestamp != current+"-01T00:00" || form.Amount != "10.00" {
+		t.Fatalf("got expense %+v, %v", form, err)
+	}
+	if countRows(t, "monthly_budget") != 1 || countRows(t, "monthly_budget WHERE spent = 10") != 1 {
+		t.Error("failed move changed monthly spending or left a new history row")
 	}
 }

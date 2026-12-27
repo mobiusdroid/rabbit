@@ -110,7 +110,8 @@ func addExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(form.Errors) == 0 {
-		err = execAndUpdateBalances("INSERT INTO expense_items (name, description, timestamp, amount, category_id) VALUES (?, ?, ?, ?, ?)",
+		err = execAndUpdateBalances(nil, form.Timestamp[:len("2006-01")],
+			"INSERT INTO expense_items (name, description, timestamp, amount, category_id) VALUES (?, ?, ?, ?, ?)",
 			form.Name, form.Description, form.Timestamp, form.Amount, form.CategoryID)
 		if isForeignKeyViolation(err) {
 			form.Errors["category_id"] = "Choose an existing category."
@@ -162,8 +163,13 @@ func editExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	form.ID = id
 	if len(form.Errors) == 0 {
-		err = execAndUpdateBalances("UPDATE expense_items SET name = ?, description = ?, timestamp = ?, amount = ?, category_id = ? WHERE id = ?",
+		err = execAndUpdateBalances(&id, form.Timestamp[:len("2006-01")],
+			"UPDATE expense_items SET name = ?, description = ?, timestamp = ?, amount = ?, category_id = ? WHERE id = ?",
 			form.Name, form.Description, form.Timestamp, form.Amount, form.CategoryID, id)
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "Expense item not found", http.StatusNotFound)
+			return
+		}
 		if isForeignKeyViolation(err) {
 			form.Errors["category_id"] = "Choose an existing category."
 		} else if err != nil {
@@ -197,7 +203,7 @@ func deleteExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// A missing row is not an error: a double click or stale tab already got its wish.
-	if err := execAndUpdateBalances("DELETE FROM expense_items WHERE id = ?", id); err != nil {
+	if err := execAndUpdateBalances(&id, "", "DELETE FROM expense_items WHERE id = ?", id); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
