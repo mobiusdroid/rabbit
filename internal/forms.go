@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 	"unicode/utf8"
 )
@@ -56,6 +57,10 @@ func validateText(errs FormErrors, field, value string, maxLength int, required 
 func validateTimestamp(value string) string {
 	if value == "" {
 		return "This field is required."
+	}
+	// Go accepts fractional seconds even when the layout omits them.
+	if strings.ContainsAny(value, ".,") {
+		return "Use whole seconds, such as 12:34:07."
 	}
 	t, err := time.Parse(localMinute, value)
 	if err != nil {

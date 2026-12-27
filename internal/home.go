@@ -9,7 +9,6 @@ import (
 	"html/template"
 	"net/http"
 	"slices"
-	"strings"
 	"time"
 )
 
@@ -19,7 +18,6 @@ import (
 var assets embed.FS
 
 var homeTemplate = template.Must(template.New("index.html").Funcs(template.FuncMap{
-	"contains":     strings.Contains,
 	"prettyDate":   formatTime,
 	"submissionID": rand.Text,
 	"money":        formatAmount,
@@ -65,8 +63,8 @@ func formatTime(ts string) string {
 		return ts
 	}
 
-	if t.Second() != 0 || t.Nanosecond() != 0 {
-		return t.Format("Jan 2, 2006 @ 3:04:05.999999999 PM")
+	if t.Second() != 0 {
+		return t.Format("Jan 2, 2006 @ 3:04:05 PM")
 	}
 	return t.Format("Jan 2, 2006 @ 3:04 PM")
 }

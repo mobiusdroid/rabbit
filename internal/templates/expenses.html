@@ -30,7 +30,7 @@
             </label>
             <label>
                 Date
-                <input type="datetime-local" name="timestamp" required step="{{template "timestamp-step" .ExpenseForm.Timestamp}}" min="{{$.MinDate}}" max="{{$.MaxDate}}" value="{{.ExpenseForm.Timestamp}}" {{with .ExpenseForm.Errors.timestamp}}aria-invalid="true" aria-describedby="expense-timestamp-error"{{end}}>
+                <input type="datetime-local" name="timestamp" required step="1" min="{{$.MinDate}}" max="{{$.MaxDate}}" value="{{.ExpenseForm.Timestamp}}" {{with .ExpenseForm.Errors.timestamp}}aria-invalid="true" aria-describedby="expense-timestamp-error"{{end}}>
                 {{with .ExpenseForm.Errors.timestamp}}<small id="expense-timestamp-error">{{.}}</small>{{end}}
             </label>
             <label>
@@ -47,7 +47,7 @@
 {{define "edit-expense"}}
 <tr role="row" class="editing" id="expense-{{.EditForm.ID}}">
     <td role="cell" class="date">
-        <input form="edit-form" name="timestamp" type="datetime-local" aria-label="Date" required step="{{template "timestamp-step" $.EditForm.Timestamp}}" min="{{$.MinDate}}" max="{{$.MaxDate}}" value="{{$.EditForm.Timestamp}}" {{with $.EditForm.Errors.timestamp}}aria-invalid="true" aria-describedby="edit-timestamp-error"{{end}}>
+        <input form="edit-form" name="timestamp" type="datetime-local" aria-label="Date" required step="1" min="{{$.MinDate}}" max="{{$.MaxDate}}" value="{{$.EditForm.Timestamp}}" {{with $.EditForm.Errors.timestamp}}aria-invalid="true" aria-describedby="edit-timestamp-error"{{end}}>
         {{with $.EditForm.Errors.timestamp}}<small id="edit-timestamp-error">{{.}}</small>{{end}}
     </td>
     <td role="cell" class="expense">
@@ -76,6 +76,3 @@
     </td>
 </tr>
 {{end}}
-
-{{/* Only show millisecond controls when needed to preserve an existing fraction. */}}
-{{define "timestamp-step"}}{{if contains . "."}}0.001{{else}}1{{end}}{{end}}

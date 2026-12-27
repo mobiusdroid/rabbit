@@ -23,6 +23,9 @@ func TestAddExpenseItem(t *testing.T) {
 		"largest amount":       {"amount", "99999999.99", ""},
 		"no leading zero":      {"amount", ".5", ""},
 		"date with seconds":    {"timestamp", earlierMonth() + "-28T12:48:30", ""},
+		"milliseconds":         {"timestamp", earlierMonth() + "-28T12:48:30.125", "Use whole seconds"},
+		"microseconds":         {"timestamp", earlierMonth() + "-28T12:48:30.123456", "Use whole seconds"},
+		"comma fraction":       {"timestamp", earlierMonth() + "-28T12:48:30,123", "Use whole seconds"},
 		"blank name":           {"name", " ", "This field is required."},
 		"long description":     {"description", strings.Repeat("a", 501), "Use 500 characters or fewer."},
 		"missing amount":       {"amount", "", "This field is required."},
@@ -258,7 +261,7 @@ func TestCategoryDisappearsDuringSave(t *testing.T) {
 
 // TestExpenseTimestampRoundTrip checks an amount-only edit retains the original local time.
 func TestExpenseTimestampRoundTrip(t *testing.T) {
-	for _, clock := range []string{"12:34", "12:34:07", "12:34:00.125"} {
+	for _, clock := range []string{"12:34", "12:34:07"} {
 		t.Run(clock, func(t *testing.T) {
 			app := newTestApp(t)
 			stamp := currentMonth() + "-02T" + clock
@@ -284,6 +287,41 @@ func TestExpenseTimestampRoundTrip(t *testing.T) {
 			}
 			if saved != stamp {
 				t.Errorf("edit changed timestamp from %q to %q", stamp, saved)
+			}
+		})
+	}
+}
+
+// TestLegacyExpenseFractions checks that reading old expenses drops fractions only for display.
+func TestLegacyExpenseFractions(t *testing.T) {
+	for _, tc := range []struct{ stored, input, display string }{
+		{"12:34:00.125", "12:34", "12:34 PM"},
+		{"12:34:07.123456", "12:34:07", "12:34:07 PM"},
+		{"23:59:59.999999999", "23:59:59", "11:59:59 PM"},
+	} {
+		t.Run(tc.stored, func(t *testing.T) {
+			app := newTestApp(t)
+			date := currentMonth() + "-02T"
+			if _, err := app.db.Exec(`INSERT INTO expense_items (name, timestamp, amount_cents, category_id)
+				VALUES ('Lunch', ?, 1250, 2)`, date+tc.stored); err != nil {
+				t.Fatal(err)
+			}
+			form, err := loadExpenseForm(app.db, 1)
+			if err != nil || form.Timestamp != date+tc.input {
+				t.Fatalf("got %q, %v, want %q", form.Timestamp, err, date+tc.input)
+			}
+			if !strings.Contains(app.getHome(), "@ "+tc.display) {
+				t.Errorf("missing displayed time %q", tc.display)
+			}
+			w := post(app.editExpenseItemHandler, url.Values{
+				"id": {"1"}, "name": {"Lunch"}, "timestamp": {date + tc.stored}, "amount": {"10"}, "category_id": {"2"},
+			})
+			if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "Use whole seconds") {
+				t.Errorf("expected fractional edit to be rejected, got %d", w.Code)
+			}
+			var saved string
+			if err := app.db.QueryRow("SELECT CAST(timestamp AS TEXT) FROM expense_items WHERE id=1").Scan(&saved); err != nil || saved != date+tc.stored {
+				t.Errorf("original timestamp changed: %q, %v", saved, err)
 			}
 		})
 	}

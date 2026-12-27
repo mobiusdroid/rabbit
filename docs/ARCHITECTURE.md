@@ -232,8 +232,9 @@ expense is dated in. A missing or unknown month means the current one, except wh
 budget, where a missing, empty or unknown month is refused so that it cannot overwrite the wrong budget.
 Expenses can only be dated within the same 12 months, through the end of the current one, so
 none can be saved where the page cannot show it. Both date inputs accept whole
-seconds through 23:59:59 on the last day. When an existing value has a fractional
-second, the input uses a millisecond step so the browser can resubmit it unchanged.
+seconds through 23:59:59 on the last day. The server rejects fractional seconds
+on new submissions. For older timestamps the list and edit form drop the fraction
+without rounding. The stored value changes only when the edit is saved.
 The expense list omits seconds for times that fall exactly on a minute.
 
 ## Default category

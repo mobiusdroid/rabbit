@@ -4,7 +4,6 @@ package internal
 
 import (
 	"net/http"
-	"net/url"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -190,19 +189,24 @@ func TestBrowserExpenseSeconds(t *testing.T) {
 	b.checkTimestampAfterEdit(stamp, "11:59:59 PM")
 }
 
-// TestBrowserSavedMilliseconds checks that editing a stored fractional time passes browser validation.
-func TestBrowserSavedMilliseconds(t *testing.T) {
+// TestBrowserLegacyFraction checks a stored microsecond value opens and saves as whole seconds.
+func TestBrowserLegacyFraction(t *testing.T) {
 	app := newTestApp(t)
-	stamp := currentMonth() + "-02T12:34:00.125"
-	w := post(app.addExpenseItemHandler, url.Values{
-		"name": {"Lunch"}, "timestamp": {stamp}, "amount": {"12.50"}, "category_id": {"2"},
-	})
-	if w.Code != http.StatusSeeOther {
-		t.Fatalf("add returned %d", w.Code)
+	stamp := currentMonth() + "-02T12:34:07"
+	if _, err := app.db.Exec(`INSERT INTO expense_items (name, timestamp, amount_cents, category_id)
+		VALUES ('Lunch', ?, 1250, 2)`, stamp+".123456"); err != nil {
+		t.Fatal(err)
 	}
 	b := browserForHandler(t, app.newHandler())
 	b.do(chromedp.Navigate(b.url))
-	b.checkTimestampAfterEdit(stamp, "12:34:00.125 PM")
+	b.checkTimestampAfterEdit(stamp, "12:34:07 PM")
+	var saved string
+	if err := app.db.QueryRow("SELECT CAST(timestamp AS TEXT) FROM expense_items WHERE id=1").Scan(&saved); err != nil {
+		t.Fatal(err)
+	}
+	if saved != stamp {
+		t.Errorf("saved %q, want %q", saved, stamp)
+	}
 }
 
 // checkTimestampAfterEdit changes only the amount and checks the input stamp and displayed time.

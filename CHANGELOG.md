@@ -16,6 +16,8 @@ All notable changes to rabbit are listed here. The format follows
 
 ### Fixed
 
+- Open expenses with fractional timestamps in the editor without leaving the
+  date blank. Saving an edit drops the fraction and keeps whole seconds.
 - Preserve seconds when editing expenses and allow timestamps through the last
   second of the current month.
 - Keep a delayed edit response from replacing a newer draft.
