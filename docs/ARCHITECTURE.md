@@ -120,6 +120,19 @@ the server exits. Each route that needs data is bound to that instance. Database
 queries, transactions and page rendering use the same pool. Middleware, static
 files and chart calculations have no database dependency.
 
+### Concurrent submissions
+
+Each app uses at most four open SQLite connections. Further requests wait for a
+connection in the pool. Each connection waits up to five seconds for a busy
+database lock. A longer lock can still cause a request to fail.
+
+Write transactions use `BEGIN IMMEDIATE` so a move or delete reserves the writer
+slot before reading the original month or category. This prevents competing
+readers from trying to upgrade their locks at the same time. If two edits target
+the same expense, the last committed edit wins. Each move recalculates balances
+from the state left by the preceding transaction. Editing a category or expense
+that has already been deleted returns HTTP 404.
+
 ## Who can connect
 
 There is no login, so three checks keep the data private to this computer:

@@ -99,12 +99,16 @@ func locateDB(path string) (string, error) {
 // openDB returns a database pool for path after creating missing schema and
 // restoring expenses with no valid category. It returns an error on failure.
 func openDB(path string) (*sql.DB, error) {
-	// SQLite enforces foreign keys per connection, so a single PRAGMA on the pool is insufficient.
 	file := url.URL{Path: filepath.ToSlash(path)}
-	conn, err := sql.Open("sqlite", "file:"+file.EscapedPath()+"?_foreign_keys=on")
+	// Each connection needs foreign keys and a bounded wait for other writers.
+	// BEGIN IMMEDIATE avoids two readers deadlocking as they upgrade to writers.
+	const options = "?_foreign_keys=on&_busy_timeout=5000&_txlock=immediate"
+	conn, err := sql.Open("sqlite", "file:"+file.EscapedPath()+options)
 	if err != nil {
 		return nil, err
 	}
+	// SQLite has one writer. Queue bursts in the pool while leaving room for readers.
+	conn.SetMaxOpenConns(4)
 	if err := initializeDB(conn); err != nil {
 		conn.Close()
 		return nil, err

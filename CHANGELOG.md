@@ -16,6 +16,9 @@ All notable changes to rabbit are listed here. The format follows
 
 ### Fixed
 
+- Let simultaneous saves wait for SQLite's writer lock so short bursts of
+  submissions no longer fail immediately with a database lock error.
+- Report a missing category when it is deleted during an edit.
 - Keep database and template error details in the server log and show a generic
   message in the browser.
 - Require a valid month when saving a budget to prevent unintended updates to the current month.

@@ -117,7 +117,13 @@ func (app *App) editCategoryHandler(w http.ResponseWriter, r *http.Request) {
 	form := newCategoryForm(r)
 	form.ID = id
 	if len(form.Errors) == 0 {
-		_, err := app.db.Exec("UPDATE categories SET name = ?, description = ? WHERE id = ?", form.Name, form.Description, id)
+		// A concurrent deletion can invalidate the lookup that populated the form.
+		err := app.db.QueryRow("UPDATE categories SET name = ?, description = ? WHERE id = ? RETURNING id",
+			form.Name, form.Description, id).Scan(&form.ID)
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "Category not found", http.StatusNotFound)
+			return
+		}
 		if isUniqueViolation(err) {
 			form.Errors["name"] = "A category with this name already exists."
 		} else if err != nil {
