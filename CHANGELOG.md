@@ -8,6 +8,8 @@ All notable changes to rabbit are listed here. The format follows
 
 ### Added
 
+- Allow active requests up to 10 seconds to finish when stopping rabbit with
+  Ctrl+C or SIGTERM.
 - Save one pre-migration backup beside each database and log its location.
   If the backup fails, startup stops before the schema changes.
 

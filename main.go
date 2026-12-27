@@ -8,9 +8,11 @@ import (
 	"github.com/mobiusdroid/rabbit/internal"
 )
 
-// main reads the command line options and runs the app until it fails.
+// main reads the command line options and reports startup or shutdown errors.
 func main() {
 	dbPath := flag.String("db", "", "database `file` to use instead of the one in your user data directory")
 	flag.Parse()
-	log.Fatal(internal.Run(*dbPath))
+	if err := internal.Run(*dbPath); err != nil {
+		log.Fatal(err)
+	}
 }

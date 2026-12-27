@@ -61,6 +61,7 @@ reviewed manually.
 ```mermaid
 flowchart TD
     main["main()"] --> Run["Run()"]
+    Run --> serve["serve()"]
     Run --> locateDB["locateDB()"]
     locateDB --> defaultDBPath["defaultDBPath()"]
     Run --> openDB["openDB()"]
@@ -165,6 +166,15 @@ flowchart TD
 the server exits. Each route that needs data is bound to that instance. Database
 queries, transactions and page rendering use the same pool. Middleware, static
 files and chart calculations have no database dependency.
+
+### Server shutdown
+
+`Run()` listens for Ctrl+C and SIGTERM. On cancellation, `serve()` stops accepting
+connections and gives active requests up to ten seconds to finish. The shutdown
+deadline is independent of the signal context so a pending save can still commit.
+`Run()` closes SQLite after `serve()` returns. A clean shutdown exits successfully.
+If the deadline expires, the server closes the remaining connections and reports
+an error. Startup and listener failures also produce a nonzero exit status.
 
 ### Concurrent submissions
 

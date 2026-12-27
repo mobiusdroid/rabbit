@@ -14,6 +14,9 @@ Your data is saved in `expenses.db` in your user data directory: `~/.local/share
 
 Version 0.1.0 kept `expenses.db` in the directory you ran it from. To keep using that data, stop the app and copy the file to the new location.
 
+Press Ctrl+C to stop rabbit. It stops accepting new connections and waits up to
+10 seconds for pending requests to finish before closing SQLite.
+
 ### Automatic migration backup
 
 Before upgrading an existing database schema, rabbit saves **one backup per
