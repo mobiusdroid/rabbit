@@ -4,6 +4,8 @@
     <p>Add an expense item for {{.Month.Format "January 2006"}}</p>
     <form action="/add-expense-item" method="POST">
         {{template "month-field" $.Month}}
+        <input type="hidden" name="submission_id" value="{{submissionID}}">
+        {{with .ExpenseForm.Errors.submission_id}}<p role="alert">{{.}}</p>{{end}}
         <div class="grid">
             <label>
                 Name

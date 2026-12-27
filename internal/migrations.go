@@ -35,6 +35,7 @@ func initializeDB(conn *sql.DB) error {
 		timestamp DATETIME NOT NULL,
 		` + amountColumn + `,
 		category_id INTEGER,
+		submission_id TEXT,
 		FOREIGN KEY (category_id) REFERENCES categories(id)
 	);
 	CREATE TABLE IF NOT EXISTS monthly_budget (
@@ -48,6 +49,15 @@ func initializeDB(conn *sql.DB) error {
 	if err := migrateMoney(tx); err != nil {
 		return fmt.Errorf("migrate money to cents: %w", err)
 	}
+	columns, err := tableColumns(tx, "expense_items")
+	if err != nil {
+		return err
+	}
+	if !columns["submission_id"] {
+		if _, err := tx.Exec("ALTER TABLE expense_items ADD COLUMN submission_id TEXT"); err != nil {
+			return err
+		}
+	}
 	if err := ensureDefaultCategory(tx); err != nil {
 		return err
 	}
@@ -58,6 +68,7 @@ func initializeDB(conn *sql.DB) error {
 		return err
 	}
 	if _, err := tx.Exec(`
+		CREATE UNIQUE INDEX IF NOT EXISTS expense_submission ON expense_items(submission_id) WHERE submission_id IS NOT NULL;
 		CREATE INDEX IF NOT EXISTS expense_category ON expense_items(category_id);
 		CREATE INDEX IF NOT EXISTS expense_timestamp_amount ON expense_items(timestamp, amount_cents);
 		INSERT INTO monthly_budget (month, amount_cents, has_budget)

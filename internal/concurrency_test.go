@@ -327,3 +327,47 @@ func TestConcurrentPageSnapshot(t *testing.T) {
 		})
 	}
 }
+
+// TestConcurrentExpenseReplay checks that only a fresh form can record a second identical purchase.
+func TestConcurrentExpenseReplay(t *testing.T) {
+	app := newTestApp(t)
+	month := currentMonth()
+	values := url.Values{
+		"name": {"Lunch"}, "timestamp": {month + "-01T12:00"}, "category_id": {"2"},
+		"amount": {"12.50"}, "submission_id": {expenseSubmissionID(t, app.getHome())},
+	}
+	form := submission{"/add-expense-item", values}
+	status := submitTogether(app.newHandler(), form, form)
+	if app.countRows(t, "expense_items") != 1 {
+		t.Fatalf("one form saved twice: %v", status)
+	}
+	if status[0] == http.StatusUnprocessableEntity {
+		status[0], status[1] = status[1], status[0]
+	}
+	if status[0] != http.StatusSeeOther || status[1] != http.StatusUnprocessableEntity {
+		t.Fatalf("unexpected statuses: %v", status)
+	}
+	replay := post(app.addExpenseItemHandler, values)
+	if replay.Code != http.StatusUnprocessableEntity || !strings.Contains(replay.Body.String(), "This form was already used") {
+		t.Fatal("replayed form did not explain why the second save was rejected")
+	}
+	values.Set("submission_id", expenseSubmissionID(t, replay.Body.String()))
+	if w := post(app.addExpenseItemHandler, values); w.Code != http.StatusSeeOther {
+		t.Fatal(w.Code)
+	}
+	var spent int
+	if err := app.db.QueryRow("SELECT spent_cents FROM monthly_budget WHERE month=?", month).Scan(&spent); err != nil || spent != 2500 {
+		t.Fatalf("got %d cents, want 2500: %v", spent, err)
+	}
+}
+
+// expenseSubmissionID returns the ID of the add-expense form rendered in body, failing t if absent.
+func expenseSubmissionID(t *testing.T, body string) string {
+	t.Helper()
+	_, rest, found := strings.Cut(body, `name="submission_id" value="`)
+	id, _, closed := strings.Cut(rest, `"`)
+	if !found || !closed || id == "" {
+		t.Fatal("missing expense submission ID")
+	}
+	return id
+}

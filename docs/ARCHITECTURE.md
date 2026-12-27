@@ -65,7 +65,7 @@ flowchart TD
     Run --> openDB["openDB()"]
     openDB --> initializeDB["initializeDB()"]
     initializeDB --> migrateMoney["migrateMoney()"]
-    migrateMoney --> tableColumns["tableColumns()"]
+    initializeDB & migrateMoney --> tableColumns["tableColumns()"]
     initializeDB --> ensureDefaultCategory["ensureDefaultCategory()"]
     Run -- "creates App with the open database pool" --> newHandler["App.newHandler()"]
     newHandler --> addSecurityHeaders["addSecurityHeaders()"]
@@ -100,7 +100,7 @@ flowchart TD
     editCategoryHandler & renderHome --> loadCategoryForm["loadCategoryForm()"]
     deleteCategoryHandler --> deleteCategory["App.deleteCategory()"]
     addCategoryHandler & editCategoryHandler --> newCategoryForm["newCategoryForm()"]
-    addCategoryHandler & editCategoryHandler --> isUniqueViolation["isUniqueViolation()"]
+    addCategoryHandler & editCategoryHandler & addExpenseItemHandler --> isUniqueViolation["isUniqueViolation()"]
     addExpenseItemHandler & editExpenseItemHandler --> newExpenseForm["App.newExpenseForm()"]
     addExpenseItemHandler & editExpenseItemHandler --> isForeignKeyViolation["isForeignKeyViolation()"]
     editExpenseItemHandler & renderHome --> loadExpenseForm["loadExpenseForm()"]
@@ -180,6 +180,13 @@ readers from trying to upgrade their locks at the same time. If two edits target
 the same expense, the last committed edit wins. Each move recalculates balances
 from the state left by the preceding transaction. Editing a category or expense
 that has already been deleted returns HTTP 404.
+
+Each rendered add-expense form carries a random `submission_id`. A unique index
+on non-null IDs in `expense_items` lets only one concurrent insert from the same
+form succeed, even with JavaScript disabled. A repeat gets HTTP 422 with a warning,
+the entered values and a fresh ID. Separate forms can record identical purchases.
+The ID stays with the expense until deletion. Older expenses and submissions
+without an ID use SQL NULL and do not participate in replay detection.
 
 ## Who can connect
 
@@ -305,6 +312,13 @@ category's heading as the form.
 form. A small script, `static/app.js`, fetches it and swaps in only the expense
 list, month total and charts, so the page does not reload. Without the script, the same links
 and form work through normal page loads.
+
+Opening or cancelling an edit aborts the preceding read. The script also checks
+for cancellation after reading the response so a late result cannot overwrite a
+newer draft or trigger a fallback navigation. During a save, the page blocks
+competing edits and repeat submissions. It restores controls after an inline
+response, when the browser restores the page from history, or when the
+Navigation API reports that a page load was canceled.
 
 The script renders validation errors from HTTP 422 responses in place. When a
 save response is missing or unusable, it leaves the edit open with a warning.

@@ -16,6 +16,9 @@ All notable changes to rabbit are listed here. The format follows
 
 ### Fixed
 
+- Keep a delayed edit response from replacing a newer draft.
+- Block repeated form submissions while saving. Replaying the same add-expense
+  form now shows a warning instead of recording a second purchase.
 - Keep expense lists, totals, edit forms and charts consistent when another
   request saves changes while a page loads.
 - Index expenses by category so counting expenses for each category no longer

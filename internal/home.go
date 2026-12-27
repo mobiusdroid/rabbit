@@ -2,6 +2,7 @@ package internal
 
 import (
 	"bytes"
+	"crypto/rand"
 	"database/sql"
 	"embed"
 	"errors"
@@ -17,8 +18,9 @@ import (
 var assets embed.FS
 
 var homeTemplate = template.Must(template.New("index.html").Funcs(template.FuncMap{
-	"prettyDate": formatTime,
-	"money":      formatAmount,
+	"prettyDate":   formatTime,
+	"submissionID": rand.Text,
+	"money":        formatAmount,
 }).ParseFS(assets, "templates/*.html"))
 
 // HomePage is the data rendered by templates/index.html. Month is the start of the

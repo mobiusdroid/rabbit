@@ -32,6 +32,9 @@ func TestOldDatabaseGainsBalances(t *testing.T) {
 		}
 		app := &App{db: conn}
 		app.checkBalance(t, step, "2026-11", 0, 450)
+		if app.countRows(t, "expense_items WHERE submission_id IS NULL") != 1 {
+			t.Errorf("%s: legacy expense should have no submission ID", step)
+		}
 		conn.Close()
 	}
 }

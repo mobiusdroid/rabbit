@@ -110,10 +110,14 @@ func (app *App) addExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(form.Errors) == 0 {
+		// Older forms have no submission ID. NULL lets them save independently.
 		err = app.execAndUpdateBalances(nil, form.Timestamp[:len("2006-01")],
-			"INSERT INTO expense_items (name, description, timestamp, amount_cents, category_id) VALUES (?, ?, ?, ?, ?)",
-			form.Name, form.Description, form.Timestamp, amount, form.CategoryID)
-		if isForeignKeyViolation(err) {
+			`INSERT INTO expense_items (name, description, timestamp, amount_cents, category_id, submission_id)
+			VALUES (?, ?, ?, ?, ?, NULLIF(?, ''))`,
+			form.Name, form.Description, form.Timestamp, amount, form.CategoryID, r.PostFormValue("submission_id"))
+		if isUniqueViolation(err) {
+			form.Errors["submission_id"] = "This form was already used. Check your expenses before saving another copy."
+		} else if isForeignKeyViolation(err) {
 			form.Errors["category_id"] = "Choose an existing category."
 		} else if err != nil {
 			serverError(w, "add expense", err)

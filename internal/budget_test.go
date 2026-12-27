@@ -74,7 +74,7 @@ func TestOtherMonthsBudgetIsIgnored(t *testing.T) {
 	if _, err := app.db.Exec("INSERT INTO monthly_budget (month, amount_cents) VALUES ('2000-01', 77700)"); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(app.getHome(), "777") {
+	if strings.Contains(app.getHome(), "777.00") {
 		t.Error("page shows another month's budget")
 	}
 }

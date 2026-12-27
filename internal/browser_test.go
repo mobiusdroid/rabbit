@@ -84,12 +84,18 @@ const addExpense = `form[action="/add-expense-item"]`
 // addLunch records a $12.50 Food expense using the form on the current page.
 func (b browserTest) addLunch() {
 	b.t.Helper()
+	b.fillLunch()
+	b.submit(addExpense + " button")
+	b.wait(`document.querySelector('#category-2 #expense-1 .amount')?.textContent === '$12.50'`)
+}
+
+// fillLunch fills a valid expense form without submitting it.
+func (b browserTest) fillLunch() {
+	b.t.Helper()
 	b.do(
 		chromedp.SendKeys(chromedp.CSS(addExpense+" [name=name]"), "Lunch"),
 		chromedp.SetValue(chromedp.CSS("#expense-category"), "2"),
 		chromedp.SetValue(chromedp.CSS(addExpense+" [name=timestamp]"), currentMonth()+"-02T12:00"),
 		chromedp.SetValue(chromedp.CSS(addExpense+" [name=amount]"), "12.50"),
 	)
-	b.submit(addExpense + " button")
-	b.wait(`document.querySelector('#category-2 #expense-1 .amount')?.textContent === '$12.50'`)
 }
