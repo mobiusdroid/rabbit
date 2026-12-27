@@ -1,2 +1,4 @@
 *.db*
+*.pre-migration.bak
+.rabbit-backup-*
 /rabbit

@@ -247,6 +247,7 @@ func TestMoneyMigrationRollback(t *testing.T) {
 	} else if !strings.Contains(err.Error(), "monthly_budget row 5") {
 		t.Fatal(err)
 	}
+	checkSnapshot(t, path+".pre-migration.bak", "SELECT amount=1.005 FROM monthly_budget WHERE id=5")
 	var intact bool
 	err = raw.QueryRow(`SELECT EXISTS(SELECT 1 FROM expense_items WHERE id=11 AND amount=0.29)
 		AND EXISTS(SELECT 1 FROM monthly_budget WHERE id=5 AND amount=1.005)
@@ -264,6 +265,9 @@ func TestExpenseCategoryIndex(t *testing.T) {
 		db, err := openDB(path)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if stage == "upgrade" {
+			checkSnapshot(t, path+".pre-migration.bak", "SELECT NOT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='expense_category')")
 		}
 		var indexed bool
 		err = db.QueryRow(`SELECT EXISTS (

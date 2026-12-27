@@ -21,6 +21,7 @@ package. For example, `home.go` loads chart data through `history.go` and
 | [middleware.go](../internal/middleware.go) | Security headers, host validation and upload restrictions | [middleware_test.go](../internal/middleware_test.go) |
 | [paths.go](../internal/paths.go) | Platform-specific database locations and discovery of older files | [paths_test.go](../internal/paths_test.go) |
 | [database.go](../internal/database.go) | SQLite connection pool, lock settings and constraint errors | [database_test.go](../internal/database_test.go) |
+| [backup.go](../internal/backup.go) | Schema change detection and the single pre-migration snapshot | [backup_test.go](../internal/backup_test.go) |
 | [migrations.go](../internal/migrations.go) | Schema creation, money migration, default category and startup repairs | [migrations_test.go](../internal/migrations_test.go) |
 | [balances.go](../internal/balances.go) | Transactional writes and recalculation of affected months | [balances_test.go](../internal/balances_test.go) |
 | [budget.go](../internal/budget.go) | Monthly budget lookup and submission | [budget_test.go](../internal/budget_test.go) |
@@ -64,8 +65,10 @@ flowchart TD
     locateDB --> defaultDBPath["defaultDBPath()"]
     Run --> openDB["openDB()"]
     openDB --> initializeDB["initializeDB()"]
+    initializeDB --> needsMigration["needsMigration()"]
+    initializeDB --> backupDatabase["backupDatabase()"]
     initializeDB --> migrateMoney["migrateMoney()"]
-    initializeDB & migrateMoney --> tableColumns["tableColumns()"]
+    initializeDB & migrateMoney & needsMigration --> tableColumns["tableColumns()"]
     initializeDB --> ensureDefaultCategory["ensureDefaultCategory()"]
     Run -- "creates App with the open database pool" --> newHandler["App.newHandler()"]
     newHandler --> addSecurityHeaders["addSecurityHeaders()"]
@@ -257,12 +260,26 @@ cents. SQLite stores individual amounts in `amount_cents` and sums integers.
 Totals can exceed the individual entry limit. `formatAmount()` prints the magnitude
 with two decimal places. Charts convert to floating point for scaling and drawing.
 
-On startup, `initializeDB()` upgrades the schema and rebuilds balances in one
-transaction. `migrateMoney()` converts each legacy `amount` column once, checking
+On startup, `initializeDB()` starts an immediate transaction before inspecting the
+schema. `needsMigration()` checks existing tables, columns and indexes. Keep this
+check in sync with schema changes. Creating a database and repairing balances
+on an ordinary restart skip the backup.
+
+Before the first schema change, `backupDatabase()` uses a second connection and
+SQLite's `VACUUM INTO` to include committed data from the write-ahead log. The
+first connection holds the writer slot throughout. The app syncs and closes a
+private temporary file in the same directory before renaming it over
+`<database>.pre-migration.bak`. If the snapshot or replacement fails, startup
+stops before migration. A later migration failure rolls back the transaction
+and leaves the pre-migration copy available.
+
+The upgrade and balance rebuild share one transaction. `migrateMoney()` converts
+each legacy `amount` column once, checking
 that values round-trip through cents before removing the old column. An invalid
 value stops startup with the table and row ID and rolls back the upgrade. The
 timestamp index is rebuilt over the new units. Older binaries expect the original
-column names, so keep a backup made with the app stopped if you may downgrade.
+column names. To retain a particular version across future upgrades, copy the
+backup elsewhere before the next migration replaces it.
 
 ## Monthly budget
 

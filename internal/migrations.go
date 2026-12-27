@@ -11,14 +11,24 @@ const defaultCategorySlug = "uncategorized"
 const amountColumn = `amount_cents INTEGER NOT NULL DEFAULT 0
 	CHECK(typeof(amount_cents) = 'integer' AND amount_cents BETWEEN 0 AND 9999999999)`
 
-// initializeDB creates or upgrades the schema on conn and repairs historical
+// initializeDB backs up path before upgrading its schema on conn and repairs historical
 // balances. It returns an error and rolls back the entire upgrade on failure.
-func initializeDB(conn *sql.DB) error {
+func initializeDB(conn *sql.DB, path string) error {
 	tx, err := conn.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+
+	upgrade, err := needsMigration(tx)
+	if err != nil {
+		return fmt.Errorf("check database schema: %w", err)
+	}
+	if upgrade {
+		if err := backupDatabase(conn, path); err != nil {
+			return fmt.Errorf("pre-migration backup failed: %w", err)
+		}
+	}
 
 	if _, err := tx.Exec(`
 	CREATE TABLE IF NOT EXISTS categories (

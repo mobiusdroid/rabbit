@@ -23,7 +23,7 @@ func openDB(path string) (*sql.DB, error) {
 	}
 	// SQLite has one writer. Queue bursts in the pool while leaving room for readers.
 	conn.SetMaxOpenConns(4)
-	if err := initializeDB(conn); err != nil {
+	if err := initializeDB(conn, path); err != nil {
 		conn.Close()
 		return nil, err
 	}

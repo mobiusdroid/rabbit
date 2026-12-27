@@ -14,7 +14,19 @@ Your data is saved in `expenses.db` in your user data directory: `~/.local/share
 
 Version 0.1.0 kept `expenses.db` in the directory you ran it from. To keep using that data, stop the app and copy the file to the new location.
 
-or build:
+### Automatic migration backup
+
+Before upgrading an existing database schema, rabbit saves **one backup per
+database** beside the original and logs its location. For `expenses.db` the file
+is `expenses.db.pre-migration.bak`. The next migration replaces that file.
+Creating a database and ordinary restarts leave it alone. If the backup fails,
+rabbit stops before changing the schema.
+
+To recover, stop rabbit and copy the backup to a new filename, then open the
+copy with `-db`. Use the previous app version to work with the old schema.
+The backup excludes changes made after the migration.
+
+### Build and test
 
 go build
 

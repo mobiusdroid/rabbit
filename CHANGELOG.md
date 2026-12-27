@@ -6,11 +6,15 @@ All notable changes to rabbit are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Save one pre-migration backup beside each database and log its location.
+  If the backup fails, startup stops before the schema changes.
+
 ### Changed
 
 - Store expenses, budgets and balances as integer cents. The first launch upgrades
-  existing databases automatically. Before upgrading, stop the app and back up the
-  database if you may need to return to an earlier version.
+  existing databases automatically after saving the pre-migration backup.
 - Recalculate only the affected monthly balances when saving expenses or budgets.
   Moving an expense between months updates both balances.
 
