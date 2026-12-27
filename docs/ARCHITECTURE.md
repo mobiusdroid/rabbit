@@ -49,6 +49,9 @@ test server for each browser test. The browser suite covers
 [month navigation](../internal/browser_months_test.go) and
 [chart interactions](../internal/browser_charts_test.go).
 
+[benchmarks_test.go](../internal/benchmarks_test.go) measures page rendering,
+expense lists, category trends and writes against isolated SQLite databases.
+
 ## Request flow and dependencies
 
 `architecture_test.go` checks the diagram against the Go source, a fresh SQLite database,
@@ -307,7 +310,7 @@ expense updates these totals in the same transaction, using the expense date.
 For edits and deletes, `execAndUpdateBalances()` reads the original month inside
 the transaction. An edit that moves an expense updates both months. Other saves
 recalculate just one month. The index on `expense_items(category_id)` supports
-per-category counts, trend queries and reassignment when deleting a category.
+per-category counts and reassignment when deleting a category.
 The index on `expense_items(timestamp, amount_cents)` lets
 SQLite sum spending between the first of that month and the first of the next.
 Startup still rebuilds all months to repair any missing or stale history.
@@ -327,8 +330,10 @@ The first compares spending with the budget using `monthly_budget`. Money left u
 budget is pale green and spending over budget is red. Unbudgeted spending is gray
 with dashes for surplus and deficit. A month without a row is left empty.
 
-The second has a line per category and ignores budgets, so it reads `expense_items`. The
-lines start at the first month with any expense, so earlier months do not look like months
+The second has a line per category and ignores budgets. SQLite sums expenses
+only within the chart window, using the timestamp index. An indexed existence
+check tells the chart whether there was any earlier activity. The lines start at
+the first month with any expense, so earlier months do not look like months
 of spending nothing. Categories without spending in the period are left out. With more than
 eight categories with spending, the seven with the highest totals keep their own lines
 and the rest share a gray one. Older categories win ties. The legend lists individual

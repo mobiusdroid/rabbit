@@ -8,6 +8,7 @@ All notable changes to rabbit are listed here. The format follows
 
 ### Added
 
+- Benchmark page rendering, expense queries and writes with up to 12,000 expenses.
 - Allow active requests up to 10 seconds to finish when stopping rabbit with
   Ctrl+C or SIGTERM.
 - Save one pre-migration backup beside each database and log its location.
@@ -15,6 +16,8 @@ All notable changes to rabbit are listed here. The format follows
 
 ### Changed
 
+- Limit category chart totals to the visible 12 months so older history no longer
+  has to be summed on every page load.
 - Store expenses, budgets and balances as integer cents. The first launch upgrades
   existing databases automatically after saving the pre-migration backup.
 - Recalculate only the affected monthly balances when saving expenses or budgets.

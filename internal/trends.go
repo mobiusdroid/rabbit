@@ -31,11 +31,20 @@ func loadCategoryTrends(db dbReader, slots []MonthSlot) ([]CategoryTrend, int, e
 		indexByMonth[slot.Start.Format("2006-01")] = i
 	}
 
-	rows, err := db.Query(`SELECT c.id, c.name, COALESCE(substr(e.timestamp, 1, 7), '') AS month, COALESCE(SUM(e.amount_cents), 0)
-		FROM categories c
-		LEFT JOIN expense_items e ON e.category_id = c.id AND substr(e.timestamp, 1, 7) <= ?
-		GROUP BY c.id, month
-		ORDER BY c.id`, slots[len(slots)-1].Start.Format("2006-01"))
+	// Older expenses determine where the lines start, but only the visible
+	// range needs summing. Both lookups can use the timestamp index.
+	start := slots[0].Start.Format("2006-01-02")
+	end := slots[len(slots)-1].Start.AddDate(0, 1, 0).Format("2006-01-02")
+	rows, err := db.Query(`WITH totals AS (
+		SELECT category_id, substr(timestamp, 1, 7) AS month, SUM(amount_cents) AS spent
+		FROM expense_items
+		WHERE timestamp >= ?1 AND timestamp < ?2
+		GROUP BY category_id, month
+	)
+	SELECT c.id, c.name, COALESCE(t.month, ''), COALESCE(t.spent, 0),
+		EXISTS(SELECT 1 FROM expense_items WHERE timestamp < ?1)
+	FROM categories c LEFT JOIN totals t ON t.category_id = c.id
+	ORDER BY c.id`, start, end)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -43,24 +52,23 @@ func loadCategoryTrends(db dbReader, slots []MonthSlot) ([]CategoryTrend, int, e
 
 	var trends []CategoryTrend
 	first, lastID := len(slots), 0
+	var id int
+	var name, month string
+	var spent Money
+	var older bool
 	for rows.Next() {
-		var id int
-		var name, month string
-		var spent Money
-		if err := rows.Scan(&id, &name, &month, &spent); err != nil {
+		if err := rows.Scan(&id, &name, &month, &spent, &older); err != nil {
 			return nil, 0, err
 		}
 		if len(trends) == 0 || id != lastID {
 			trends = append(trends, CategoryTrend{Name: name, Spent: make([]Money, len(slots))})
 			lastID = id
 		}
-		if month == "" {
-			continue
+		if older {
+			first = 0
 		}
 		i, ok := indexByMonth[month]
 		if !ok {
-			// Older than the chart, so its first month already counts as recorded.
-			first = 0
 			continue
 		}
 		first = min(first, i)

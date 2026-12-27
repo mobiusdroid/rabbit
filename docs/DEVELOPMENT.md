@@ -39,6 +39,29 @@ Use `app := newTestApp(t)` for database-backed handler tests. Each instance uses
 a temporary database with the default category and Food. Test cleanup closes its pool.
 Tests can run separate instances in parallel without sharing data.
 
+### Performance benchmarks
+
+Run all 15 cases or focus on the effect of older data on the category chart.
+
+```bash
+go test -run '^$' -bench BenchmarkExpenses -benchmem -count=3 ./internal
+go test -run '^$' -bench 'BenchmarkExpenses/100perMonth$/CategoryTrends' -benchmem ./internal
+```
+
+Each case uses a fresh temporary SQLite file and 20 categories. Seeding and
+startup repairs run outside the timer. Compare 12 and 120 months at 100
+expenses per month to isolate the cost of old data. Compare the two 12-month
+cases to see the impact of increasing monthly activity from 100 to 1,000 expenses.
+
+`Home` measures an HTTP request through HTML rendering in memory, excluding
+network and browser time. `ExpenseList` and `CategoryTrends` isolate database
+reads. `Edit` alternates amounts on one expense. One `AddDelete` operation saves
+and deletes an expense to keep the database size stable. Both write benchmarks
+include form handling, balance updates and commits.
+
+Compare repeated runs on the same machine and filesystem without `-race`.
+Go allocation counts exclude SQLite memory outside the Go heap.
+
 ### Browser integration tests
 
 Install Chrome or Chromium and run the same command as the separate CI browser job.
