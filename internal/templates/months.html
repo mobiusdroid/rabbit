@@ -1,0 +1,16 @@
+{{define "month-selector"}}
+<form id="month-form" action="/" method="GET">
+    <label>
+        Month:
+        {{/* autocomplete="off" stops browsers restoring an earlier choice that the page no longer shows. */}}
+        <select name="month" autocomplete="off">
+            {{range $i, $slot := .Months}}
+            <option value="{{.Start.Format "2006-01"}}"{{if .Start.Equal $.Month}} selected{{end}}>{{.Start.Format "January 2006"}}{{if eq $i 0}} (current){{end}}</option>
+            {{end}}
+        </select>
+    </label>
+    <noscript><button type="submit">Show</button></noscript>
+</form>
+{{end}}
+
+{{define "month-field"}}<input type="hidden" name="month" value="{{.Format "2006-01"}}">{{end}}

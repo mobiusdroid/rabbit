@@ -1,0 +1,43 @@
+{{define "add-category"}}
+<section>
+    <h2>Add Category</h2>
+    <p>Applies to all months: current, previous, and future.</p>
+    <form action="/add-category" method="POST">
+        {{template "month-field" $.Month}}
+        <div class="grid">
+            <label>
+                Name
+                <input type="text" name="name" placeholder="Category name..." aria-label="Category name" required maxlength="100" value="{{.CategoryForm.Name}}" {{with .CategoryForm.Errors.name}}aria-invalid="true" aria-describedby="category-name-error"{{end}}>
+                {{with .CategoryForm.Errors.name}}<small id="category-name-error">{{.}}</small>{{end}}
+            </label>
+            <label>
+                Description
+                <input type="text" name="description" placeholder="Category description..." aria-label="Category description" maxlength="500" value="{{.CategoryForm.Description}}" {{with .CategoryForm.Errors.description}}aria-invalid="true" aria-describedby="category-description-error"{{end}}>
+                {{with .CategoryForm.Errors.description}}<small id="category-description-error">{{.}}</small>{{end}}
+            </label>
+        </div>
+        <button type="submit">Save</button>
+    </form>
+</section>
+{{end}}
+
+{{define "edit-category"}}
+<header>
+    <form id="edit-category-form" class="category-header" action="/edit-category#category-{{.CategoryEditForm.ID}}" method="POST">
+        {{template "month-field" $.Month}}
+        <input type="hidden" name="id" value="{{.CategoryEditForm.ID}}">
+        <div>
+            <input name="name" type="text" aria-label="Category name" placeholder="Category name..." required maxlength="100" autofocus value="{{$.CategoryEditForm.Name}}" {{with $.CategoryEditForm.Errors.name}}aria-invalid="true" aria-describedby="edit-category-name-error"{{end}}>
+            {{with $.CategoryEditForm.Errors.name}}<small id="edit-category-name-error">{{.}}</small>{{end}}
+        </div>
+        <div>
+            <input name="description" type="text" aria-label="Category description" placeholder="Category description..." maxlength="500" value="{{$.CategoryEditForm.Description}}" {{with $.CategoryEditForm.Errors.description}}aria-invalid="true" aria-describedby="edit-category-description-error"{{end}}>
+            {{with $.CategoryEditForm.Errors.description}}<small id="edit-category-description-error">{{.}}</small>{{end}}
+        </div>
+        <div class="actions">
+            <button type="submit">Update</button>
+            <a href="/?month={{$.Month.Format "2006-01"}}#category-{{.CategoryEditForm.ID}}" role="button" class="outline secondary" data-in-place>Cancel</a>
+        </div>
+    </form>
+</header>
+{{end}}

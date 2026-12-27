@@ -86,7 +86,18 @@ flowchart TD
     newHistoryChart --> barPath["barPath()"]
     renderHome --> index["templates/index.html"]
     index -- "loads" --> static
-    index --> formatTime["formatTime()"]
+    index --> monthForms["templates/months.html"]
+    index --> categoryForms["templates/categories.html"]
+    index --> budgetForms["templates/budget.html"]
+    index --> expenseForms["templates/expenses.html"]
+    index --> expenseList["templates/expense-list.html"]
+    expenseList --> formatTime["formatTime()"]
+    expenseList -- "edit category" --> categoryForms
+    expenseList -- "edit expense" --> expenseForms
+    categoryForms & expenseForms & budgetForms & expenseList -- "month-field" --> monthForms
+    index --> history["templates/history.html"]
+    index --> trends["templates/trends.html"]
+    history & trends --> chartComponents["templates/chart-components.html"]
 
     openDB & loadCategoriesWithItems & loadCategoryTrends --> categories[("table categories")]
     openDB & loadCategoriesWithItems & loadCategoryTrends --> expenseItems[("table expense_items")]

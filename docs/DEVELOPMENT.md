@@ -18,6 +18,15 @@ The file is created if missing. Without `-db`, the app opens your real database 
 `internal/templates/` and `internal/static/` are built into the binary with `//go:embed`,
 so after editing them, stop and rerun the app (a browser refresh alone shows the old version).
 
+### Page templates
+
+`templates/index.html` in `internal/` assembles the page. Go parses all
+`templates/*.html` files together. Keep new partials in that directory and give
+each `{{define}}` block a unique name. Forms and the expense list receive
+`HomePage`. Inside the category and item loops, pass `$` to the edit templates
+so they can access the selected month and validation errors. The chart templates
+receive `HistoryChart` and `TrendChart` separately.
+
 ## Tests
 
 ```bash

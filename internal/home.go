@@ -20,7 +20,7 @@ var assets embed.FS
 var homeTemplate = template.Must(template.New("index.html").Funcs(template.FuncMap{
 	"prettyDate": formatTime,
 	"abs":        math.Abs,
-}).ParseFS(assets, "templates/index.html"))
+}).ParseFS(assets, "templates/*.html"))
 
 // HomePage is the data rendered by templates/index.html. Month is the start of the
 // month being viewed, which callers of renderHome must set, and Months lists the

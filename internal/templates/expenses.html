@@ -1,0 +1,76 @@
+{{define "add-expense"}}
+<section>
+    <h2>Add Expense Item</h2>
+    <p>Add an expense item for {{.Month.Format "January 2006"}}</p>
+    <form action="/add-expense-item" method="POST">
+        {{template "month-field" $.Month}}
+        <div class="grid">
+            <label>
+                Name
+                <input type="text" name="name" placeholder="Expense item name..." required maxlength="100" value="{{.ExpenseForm.Name}}" {{with .ExpenseForm.Errors.name}}aria-invalid="true" aria-describedby="expense-name-error"{{end}}>
+                {{with .ExpenseForm.Errors.name}}<small id="expense-name-error">{{.}}</small>{{end}}
+            </label>
+            <label>
+                Description
+                <input type="text" name="description" placeholder="Expense item description..." maxlength="500" value="{{.ExpenseForm.Description}}" {{with .ExpenseForm.Errors.description}}aria-invalid="true" aria-describedby="expense-description-error"{{end}}>
+                {{with .ExpenseForm.Errors.description}}<small id="expense-description-error">{{.}}</small>{{end}}
+            </label>
+        </div>
+        <div class="grid">
+            <label>
+                Category
+                <select id="expense-category" name="category_id" required {{with .ExpenseForm.Errors.category_id}}aria-invalid="true" aria-describedby="expense-category-id-error"{{end}}>
+                    {{range .Categories}}
+                    <option value="{{.ID}}"{{if eq .ID $.ExpenseForm.CategoryID}} selected{{end}}>{{.Name}}</option>
+                    {{end}}
+                </select>
+                {{with .ExpenseForm.Errors.category_id}}<small id="expense-category-id-error">{{.}}</small>{{end}}
+            </label>
+            <label>
+                Date
+                <input type="datetime-local" name="timestamp" required min="{{$.MinDate}}" max="{{$.MaxDate}}" value="{{.ExpenseForm.Timestamp}}" {{with .ExpenseForm.Errors.timestamp}}aria-invalid="true" aria-describedby="expense-timestamp-error"{{end}}>
+                {{with .ExpenseForm.Errors.timestamp}}<small id="expense-timestamp-error">{{.}}</small>{{end}}
+            </label>
+            <label>
+                Amount
+                <input type="number" name="amount" placeholder="0.00" step="0.01" min="0" required max="99999999.99" value="{{.ExpenseForm.Amount}}" {{with .ExpenseForm.Errors.amount}}aria-invalid="true" aria-describedby="expense-amount-error"{{end}}>
+                {{with .ExpenseForm.Errors.amount}}<small id="expense-amount-error">{{.}}</small>{{end}}
+            </label>
+        </div>
+        <button type="submit">Save</button>
+    </form>
+</section>
+{{end}}
+
+{{define "edit-expense"}}
+<tr role="row" class="editing" id="expense-{{.EditForm.ID}}">
+    <td role="cell" class="date">
+        <input form="edit-form" name="timestamp" type="datetime-local" aria-label="Date" required min="{{$.MinDate}}" max="{{$.MaxDate}}" value="{{$.EditForm.Timestamp}}" {{with $.EditForm.Errors.timestamp}}aria-invalid="true" aria-describedby="edit-timestamp-error"{{end}}>
+        {{with $.EditForm.Errors.timestamp}}<small id="edit-timestamp-error">{{.}}</small>{{end}}
+    </td>
+    <td role="cell" class="expense">
+        <input form="edit-form" name="name" type="text" aria-label="Name" placeholder="Expense item name..." required maxlength="100" autofocus value="{{$.EditForm.Name}}" {{with $.EditForm.Errors.name}}aria-invalid="true" aria-describedby="edit-name-error"{{end}}>
+        {{with $.EditForm.Errors.name}}<small id="edit-name-error">{{.}}</small>{{end}}
+        <input form="edit-form" name="description" type="text" aria-label="Description" placeholder="Expense item description..." maxlength="500" value="{{$.EditForm.Description}}" {{with $.EditForm.Errors.description}}aria-invalid="true" aria-describedby="edit-description-error"{{end}}>
+        {{with $.EditForm.Errors.description}}<small id="edit-description-error">{{.}}</small>{{end}}
+        <select form="edit-form" name="category_id" aria-label="Category" required {{with $.EditForm.Errors.category_id}}aria-invalid="true" aria-describedby="edit-category_id-error"{{end}}>
+            {{range $.Categories}}
+            <option value="{{.ID}}"{{if eq .ID $.EditForm.CategoryID}} selected{{end}}>{{.Name}}</option>
+            {{end}}
+        </select>
+        {{with $.EditForm.Errors.category_id}}<small id="edit-category_id-error">{{.}}</small>{{end}}
+    </td>
+    <td role="cell" class="amount">
+        <input form="edit-form" name="amount" type="number" aria-label="Amount" placeholder="0.00" step="0.01" min="0" required max="99999999.99" value="{{$.EditForm.Amount}}" {{with $.EditForm.Errors.amount}}aria-invalid="true" aria-describedby="edit-amount-error"{{end}}>
+        {{with $.EditForm.Errors.amount}}<small id="edit-amount-error">{{.}}</small>{{end}}
+    </td>
+    <td role="cell" class="actions">
+        <form id="edit-form" action="/edit-expense-item#expense-{{.EditForm.ID}}" method="POST">
+            {{template "month-field" $.Month}}
+            <input type="hidden" name="id" value="{{.EditForm.ID}}">
+            <button type="submit">Update</button>
+        </form>
+        <a href="/?month={{$.Month.Format "2006-01"}}#expense-{{.EditForm.ID}}" role="button" class="outline secondary" data-in-place>Cancel</a>
+    </td>
+</tr>
+{{end}}

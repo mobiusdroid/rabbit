@@ -224,7 +224,7 @@ func TestHistoryIsShown(t *testing.T) {
 	})
 	if home := app.getHome(); !strings.Contains(home, `<path class="no-budget"`) || strings.Contains(home, `class="budget-line"`) {
 		t.Error("a month without a budget should have a gray bar and no budget line")
-	} else if !strings.Contains(home, "<td>–</td>") || strings.Contains(home, "<td>$30.00</td>\n                        </tr>") {
+	} else if !strings.Contains(strings.Join(strings.Fields(home), " "), "<td>None</td> <td>$30.00</td> <td>–</td> <td>–</td>") {
 		t.Error("a month without a budget should show a dash as its deficit")
 	}
 	post(app.setBudgetHandler, url.Values{"month": {currentMonth()}, "amount": {"20"}})

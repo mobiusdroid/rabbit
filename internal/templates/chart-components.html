@@ -1,0 +1,14 @@
+{{define "chart-axis"}}
+<svg class="axis" aria-hidden="true">
+    {{range .}}<text x="85%" y="{{.Y}}" dy="4">{{.Label}}</text>{{end}}
+</svg>
+{{end}}
+
+{{define "chart-grid"}}
+{{range .}}<line class="grid-line" x1="0" x2="100%" y1="{{.Y}}" y2="{{.Y}}"/>{{end}}
+{{end}}
+
+{{define "month-label"}}
+<text x="50%" y="196">{{.Start.Format "Jan"}}</text>
+{{if .ShowYear}}<text x="50%" y="210">{{.Start.Year}}</text>{{end}}
+{{end}}

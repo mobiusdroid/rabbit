@@ -1,0 +1,73 @@
+{{define "expense-list"}}
+<section id="expenses">
+    <h2>Categories and Expenses for {{.Month.Format "January 2006"}}</h2>
+    {{range .Categories}}
+    <article id="category-{{.ID}}">
+        {{if eq .ID $.CategoryEditForm.ID}}
+        {{template "edit-category" $}}
+        {{else}}
+        <header class="category-header">
+            <div>
+                <strong>{{.Name}}</strong>
+                {{if .Description}}<br><small>{{.Description}}</small>{{end}}
+            </div>
+            <div class="actions">
+                <a href="/edit-category?id={{.ID}}&amp;month={{$.Month.Format "2006-01"}}#category-{{.ID}}" role="button" class="outline secondary" data-in-place aria-label="Edit category {{.Name}}">Edit</a>
+                {{if not .IsDefault}}
+                <form action="/delete-category" method="POST" data-confirm="{{if .ItemCount}}Move {{.ItemCount}} expense{{if ne .ItemCount 1}}s{{end}} from all months to &quot;{{$.DefaultCategory}}&quot; and delete{{else}}Delete{{end}} &quot;{{.Name}}&quot;? This cannot be undone.">
+                    {{template "month-field" $.Month}}
+                    <input type="hidden" name="id" value="{{.ID}}">
+                    <button type="submit" class="outline secondary" aria-label="Delete category {{.Name}}">Delete</button>
+                </form>
+                {{end}}
+            </div>
+        </header>
+        {{end}}
+        {{if .Items}}
+        <div class="overflow-auto">
+            <table role="table">
+                <thead role="rowgroup">
+                    <tr role="row">
+                        <th role="columnheader" scope="col" class="date">Date</th>
+                        <th role="columnheader" scope="col">Expense</th>
+                        <th role="columnheader" scope="col" class="amount">Amount</th>
+                        <th role="columnheader" scope="col" class="actions">Actions</th>
+                    </tr>
+                </thead>
+                <tbody role="rowgroup">
+                    {{range .Items}}
+                    {{if eq .ID $.EditForm.ID}}
+                    {{template "edit-expense" $}}
+                    {{else}}
+                    <tr role="row" id="expense-{{.ID}}">
+                        <td role="cell" class="date">{{prettyDate .Timestamp}}</td>
+                        <td role="cell" class="expense">{{.Name}}{{if .Description}}<br><small>{{.Description}}</small>{{end}}</td>
+                        <td role="cell" class="amount">${{printf "%.2f" .Amount}}</td>
+                        <td role="cell" class="actions">
+                            <a href="/edit-expense-item?id={{.ID}}&amp;month={{$.Month.Format "2006-01"}}#expense-{{.ID}}" role="button" class="outline secondary" data-in-place aria-label="Edit {{.Name}}">Edit</a>
+                            <form action="/delete-expense-item" method="POST" data-confirm="Delete &quot;{{.Name}}&quot;? This cannot be undone.">
+                                {{template "month-field" $.Month}}
+                                <input type="hidden" name="id" value="{{.ID}}">
+                                <button type="submit" class="outline secondary" aria-label="Delete {{.Name}}">Delete</button>
+                            </form>
+                        </td>
+                    </tr>
+                    {{end}}
+                    {{end}}
+                </tbody>
+                <tfoot role="rowgroup">
+                    <tr role="row">
+                        <th role="rowheader" scope="row" colspan="2">Total</th>
+                        <td role="cell" class="amount"><strong>${{printf "%.2f" .Total}}</strong></td>
+                        <td role="cell" class="actions"></td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+        {{else}}
+        <p>No expenses yet.</p>
+        {{end}}
+    </article>
+    {{end}}
+</section>
+{{end}}
