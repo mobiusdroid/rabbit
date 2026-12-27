@@ -30,9 +30,24 @@ Use `app := newTestApp(t)` for database-backed handler tests. Each instance uses
 a temporary database with the default category and Food. Test cleanup closes its pool.
 Tests can run separate instances in parallel without sharing data.
 
-`internal/architecture_test.go` fails if a function, method, route, table, template or static file is in the
-code but not in the diagram in [ARCHITECTURE.md](ARCHITECTURE.md), or the other way round.
-When you add or remove one, update the diagram in the same change.
+### Keeping the architecture diagram current
+
+Run `go test -count=1 -run Architecture ./internal` after changing the code or
+[architecture diagram](ARCHITECTURE.md). Failures list the exact nodes and arrows
+missing on either side. Update the diagram in the same change.
+
+- Use one Mermaid `flowchart TD` block. Define each node once with a unique ID and
+  quoted label. Use one arrow per line, optionally grouping sources with `&`.
+- Label functions as `name()` and methods as `Type.name()`. Include direct calls
+  between named Go functions. The check follows local calls, receiver methods and
+  the current application entry points. It does not resolve indirect calls.
+- Give each HTTP method and path its own node, even when two share a handler.
+  Use literal patterns and named handlers. For path-only registrations, the test
+  treats a handler without a method guard as GET. A non-POST guard that redirects
+  indicates POST only. A guard that renders an edit form indicates GET and POST.
+- Use `table name` for tables created by database initialization. Include full paths
+  under `templates/` and `static/`, including nested files. Check table and file
+  relationships manually when changing queries or templates.
 
 ## Checks before pushing
 

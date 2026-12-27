@@ -7,8 +7,12 @@ A single Go binary serves one HTML page and stores its data in SQLite.
 `templates/` and `static/` are built into the binary with `//go:embed`, so it runs from any
 directory and ships as one file. Edits to them show up after a rebuild, not a browser refresh.
 
-`architecture_test.go` compares the diagram with the code. Every function, method, route,
-table, template and static file must appear in both, so update the diagram when any of them change.
+`architecture_test.go` checks the diagram against the Go source, a fresh SQLite database,
+and the template and static files on disk and in the binary. Arrows between Go functions
+and methods represent direct calls. Route arrows connect the registering function to
+each HTTP method and path, then to its handler. The test checks these relationships
+in both directions. Arrows involving tables and files illustrate data flow and are
+reviewed manually.
 
 ```mermaid
 flowchart TD
@@ -18,22 +22,21 @@ flowchart TD
     Run --> openDB["openDB()"]
     openDB --> addBalanceColumns["addBalanceColumns()"]
     openDB --> ensureDefaultCategory["ensureDefaultCategory()"]
-    Run -- "creates with the open database pool" --> app["App"]
-    app --> newHandler["App.newHandler()"]
+    Run -- "creates App with the open database pool" --> newHandler["App.newHandler()"]
     newHandler --> addSecurityHeaders["addSecurityHeaders()"]
-    addSecurityHeaders --> allowLocalhostOnly["allowLocalhostOnly()"]
-    allowLocalhostOnly --> refuseUploads["refuseUploads()"]
-    refuseUploads --> home["GET /"]
-    refuseUploads --> static["GET /static/"]
-    refuseUploads --> addCategory["POST /add-category"]
-    refuseUploads --> showEditCategory["GET /edit-category"]
-    refuseUploads --> saveEditCategory["POST /edit-category"]
-    refuseUploads --> deleteCategoryRoute["POST /delete-category"]
-    refuseUploads --> addExpense["POST /add-expense-item"]
-    refuseUploads --> showEdit["GET /edit-expense-item"]
-    refuseUploads --> saveEdit["POST /edit-expense-item"]
-    refuseUploads --> deleteExpense["POST /delete-expense-item"]
-    refuseUploads --> setBudget["POST /set-budget"]
+    newHandler --> allowLocalhostOnly["allowLocalhostOnly()"]
+    newHandler --> refuseUploads["refuseUploads()"]
+    newHandler --> home["GET /"]
+    newHandler --> static["GET /static/"]
+    newHandler --> addCategory["POST /add-category"]
+    newHandler --> showEditCategory["GET /edit-category"]
+    newHandler --> saveEditCategory["POST /edit-category"]
+    newHandler --> deleteCategoryRoute["POST /delete-category"]
+    newHandler --> addExpense["POST /add-expense-item"]
+    newHandler --> showEdit["GET /edit-expense-item"]
+    newHandler --> saveEdit["POST /edit-expense-item"]
+    newHandler --> deleteExpense["POST /delete-expense-item"]
+    newHandler --> setBudget["POST /set-budget"]
 
     home --> homeHandler["App.homeHandler()"]
     static --> staticHandler["staticHandler()"]
@@ -111,8 +114,9 @@ There is no login, so three checks keep the data private to this computer:
   website could point its own domain at this computer and read the pages (DNS rebinding).
 - Go's `http.CrossOriginProtection` refuses form submissions coming from other websites.
 
-`App.newHandler()` puts the last two in front of every route. Cross-origin protection lets every
-GET through, so a GET must never change data.
+`App.newHandler()` wraps every route. Requests pass through security headers, the host
+check, cross-origin protection and upload rejection in that order. Cross-origin
+protection lets every GET through, so a GET must never change data.
 
 `addSecurityHeaders()` adds a Content Security Policy to every response. Browsers then load
 scripts and styles only from `static/`, and do not let other sites show the app in a frame.
