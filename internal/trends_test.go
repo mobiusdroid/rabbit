@@ -13,7 +13,7 @@ import (
 func TestLoadCategoryTrends(t *testing.T) {
 	app := newTestApp(t)
 	slots := monthSlots(time.Date(2026, 3, 31, 12, 0, 0, 0, time.UTC))
-	if _, first, err := app.loadCategoryTrends(slots); err != nil || first != 12 {
+	if _, first, err := loadCategoryTrends(app.db, slots); err != nil || first != 12 {
 		t.Errorf("no expenses: got first month %d, %v, want 12", first, err)
 	}
 	for _, tc := range []struct {
@@ -25,12 +25,12 @@ func TestLoadCategoryTrends(t *testing.T) {
 		if _, err := app.db.Exec("INSERT INTO expense_items (name, timestamp, amount_cents, category_id) VALUES ('Gum', ?, 10, 2)", tc.timestamp); err != nil {
 			t.Fatal(err)
 		}
-		if _, first, err := app.loadCategoryTrends(slots); err != nil || first != tc.wantFirst {
+		if _, first, err := loadCategoryTrends(app.db, slots); err != nil || first != tc.wantFirst {
 			t.Errorf("after %s: got first month %d, %v, want %d", tc.timestamp, first, err, tc.wantFirst)
 		}
 	}
 
-	trends, _, err := app.loadCategoryTrends(slots)
+	trends, _, err := loadCategoryTrends(app.db, slots)
 	if err != nil {
 		t.Fatal(err)
 	}

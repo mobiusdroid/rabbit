@@ -78,7 +78,7 @@ func TestEditCategory(t *testing.T) {
 			if tc.wantStatus == http.StatusSeeOther {
 				want.Description = "Eating"
 			}
-			if got, err := app.loadCategoryForm(2); err != nil || !reflect.DeepEqual(got, want) {
+			if got, err := loadCategoryForm(app.db, 2); err != nil || !reflect.DeepEqual(got, want) {
 				t.Errorf("got %+v, %v, want %+v", got, err, want)
 			}
 		})

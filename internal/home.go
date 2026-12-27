@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"database/sql"
 	"embed"
+	"errors"
 	"html/template"
 	"net/http"
 	"slices"
@@ -67,20 +68,80 @@ func formatTime(ts string) string {
 // in the address of r or the current one if that is missing or invalid.
 func (app *App) homeHandler(w http.ResponseWriter, r *http.Request) {
 	month, _ := selectMonth(r.URL.Query().Get("month"))
-	app.renderHome(w, http.StatusOK, HomePage{Month: month})
+	app.renderHome(w, r, http.StatusOK, HomePage{Month: month})
 }
 
-// renderHome loads the categories and budget into page and writes it to w with
+// dbReader lets a query use either a shared page snapshot or the pool for a standalone lookup.
+type dbReader interface {
+	Query(query string, args ...any) (*sql.Rows, error)
+	QueryRow(query string, args ...any) *sql.Row
+}
+
+// renderHome reads one snapshot for request r and writes page to w with
 // the given HTTP status. Callers set the form fields of page to redisplay
 // rejected input. If loading or rendering fails, it writes a 500 response.
-func (app *App) renderHome(w http.ResponseWriter, status int, page HomePage) {
-	categories, err := app.loadCategoriesWithItems(page.Month)
+func (app *App) renderHome(w http.ResponseWriter, r *http.Request, status int, page HomePage) {
+	// ReadOnly selects a deferred BEGIN with this driver, leaving the writer slot free.
+	tx, err := app.db.BeginTx(r.Context(), &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		serverError(w, "begin page snapshot", err)
+		return
+	}
+	defer tx.Rollback()
+
+	if status == http.StatusOK && page.EditForm.ID != 0 {
+		page.EditForm, err = loadExpenseForm(tx, page.EditForm.ID)
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "Expense item not found", http.StatusNotFound)
+			return
+		}
+		if err != nil {
+			serverError(w, "load expense", err)
+			return
+		}
+	}
+	if status == http.StatusOK && page.CategoryEditForm.ID != 0 {
+		page.CategoryEditForm, err = loadCategoryForm(tx, page.CategoryEditForm.ID)
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "Category not found", http.StatusNotFound)
+			return
+		}
+		if err != nil {
+			serverError(w, "load category", err)
+			return
+		}
+	}
+
+	categories, err := loadCategoriesWithItems(tx, page.Month)
 	if err != nil {
 		serverError(w, "load categories and expenses", err)
 		return
 	}
 
 	page.Categories = categories
+	page.Budget, err = loadBudget(tx, page.Month.Format("2006-01"))
+	if err != nil {
+		serverError(w, "load budget", err)
+		return
+	}
+	now := time.Now()
+	slots := monthSlots(now)
+	months, err := loadHistory(tx, slots)
+	if err != nil {
+		serverError(w, "load spending history", err)
+		return
+	}
+
+	trends, first, err := loadCategoryTrends(tx, slots)
+	if err != nil {
+		serverError(w, "load category trends", err)
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		serverError(w, "finish page snapshot", err)
+		return
+	}
+
 	for _, c := range categories {
 		page.MonthTotal += c.Total
 		if c.IsDefault {
@@ -88,11 +149,6 @@ func (app *App) renderHome(w http.ResponseWriter, status int, page HomePage) {
 		}
 	}
 
-	page.Budget, err = app.loadBudget(page.Month.Format("2006-01"))
-	if err != nil {
-		serverError(w, "load budget", err)
-		return
-	}
 	if page.Budget.Valid {
 		page.Remaining = page.Budget.V - page.MonthTotal
 		if page.BudgetForm.Errors == nil {
@@ -100,28 +156,16 @@ func (app *App) renderHome(w http.ResponseWriter, status int, page HomePage) {
 		}
 	}
 
-	slots := monthSlots(time.Now())
 	page.Months = slices.Clone(slots)
 	slices.Reverse(page.Months)
-	earliest, latest := dateRange(time.Now())
+	earliest, latest := dateRange(now)
 	page.MinDate, page.MaxDate = earliest.Format("2006-01-02T15:04"), latest.Format("2006-01-02T15:04")
 	if page.ExpenseForm.Errors == nil && !page.Month.Equal(page.Months[0].Start) {
 		// An empty date input opens its calendar on today, far from the month being filled in.
 		page.ExpenseForm.Timestamp = page.Month.Format("2006-01-02") + "T12:00"
 	}
 
-	months, err := app.loadHistory(slots)
-	if err != nil {
-		serverError(w, "load spending history", err)
-		return
-	}
 	page.History = newHistoryChart(months)
-
-	trends, first, err := app.loadCategoryTrends(slots)
-	if err != nil {
-		serverError(w, "load category trends", err)
-		return
-	}
 	page.Trends = newTrendChart(slots, limitTrends(trends), first)
 
 	// Buffered so a template failure can still be reported as a 500.
@@ -137,11 +181,11 @@ func (app *App) renderHome(w http.ResponseWriter, status int, page HomePage) {
 	_, _ = body.WriteTo(w)
 }
 
-// loadCategoriesWithItems returns all categories sorted by name, each with its
+// loadCategoriesWithItems queries db for all categories sorted by name, each with its
 // expense items and total for the month beginning at monthStart. The error is
 // non-nil if a query fails.
-func (app *App) loadCategoriesWithItems(monthStart time.Time) ([]Category, error) {
-	rows, err := app.db.Query(`SELECT id, name, COALESCE(description, ''), COALESCE(slug, '') = ?,
+func loadCategoriesWithItems(db dbReader, monthStart time.Time) ([]Category, error) {
+	rows, err := db.Query(`SELECT id, name, COALESCE(description, ''), COALESCE(slug, '') = ?,
 			(SELECT COUNT(*) FROM expense_items WHERE category_id = categories.id)
 		FROM categories ORDER BY LOWER(name) ASC`, defaultCategorySlug)
 	if err != nil {
@@ -165,7 +209,7 @@ func (app *App) loadCategoriesWithItems(monthStart time.Time) ([]Category, error
 
 	nextMonthStart := monthStart.AddDate(0, 1, 0)
 
-	itemRows, err := app.db.Query(`SELECT id, name, COALESCE(description, ''), timestamp, amount_cents, category_id
+	itemRows, err := db.Query(`SELECT id, name, COALESCE(description, ''), timestamp, amount_cents, category_id
 		FROM expense_items
 		WHERE timestamp >= ? AND timestamp < ?
 		ORDER BY timestamp DESC`,

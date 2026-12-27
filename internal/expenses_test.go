@@ -125,7 +125,7 @@ func TestEditCannotMoveExpenseOutOfRange(t *testing.T) {
 	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), `<small id="edit-timestamp-error">Enter a date from `) {
 		t.Errorf("got status %d, want %d with a date error", w.Code, http.StatusUnprocessableEntity)
 	}
-	if form, err := app.loadExpenseForm(1); err != nil || form.Timestamp != saved.Get("timestamp") {
+	if form, err := loadExpenseForm(app.db, 1); err != nil || form.Timestamp != saved.Get("timestamp") {
 		t.Errorf("got date %s, %v, want it unchanged", form.Timestamp, err)
 	}
 	earliest, latest := dateRange(time.Now())
@@ -209,7 +209,7 @@ func TestEditExpenseItem(t *testing.T) {
 			other := original
 			other.ID = 2
 			for _, want := range []ExpenseForm{want, other} {
-				got, err := app.loadExpenseForm(want.ID)
+				got, err := loadExpenseForm(app.db, want.ID)
 				if err != nil || !reflect.DeepEqual(got, want) {
 					t.Errorf("got %+v, %v, want %+v", got, err, want)
 				}
@@ -247,7 +247,7 @@ func TestCategoryDisappearsDuringSave(t *testing.T) {
 				!strings.Contains(w.Body.String(), `value="20"`) {
 				t.Errorf("expected category error and submitted amount, got status %d", w.Code)
 			}
-			form, err := app.loadExpenseForm(1)
+			form, err := loadExpenseForm(app.db, 1)
 			if err != nil || form.Amount != "5.00" || form.CategoryID != 1 || app.countRows(t, "expense_items") != 1 {
 				t.Errorf("expenses changed after rejected save: %+v, %v", form, err)
 			}

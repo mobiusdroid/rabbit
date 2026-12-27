@@ -100,7 +100,7 @@ func TestMissingBudgetMonth(t *testing.T) {
 		if w := post(app.setBudgetHandler, values); w.Code != http.StatusBadRequest {
 			t.Errorf("got status %d, want 400", w.Code)
 		}
-		if b, err := app.loadBudget(currentMonth()); err != nil || !b.Valid || b.V != 7500 {
+		if b, err := loadBudget(app.db, currentMonth()); err != nil || !b.Valid || b.V != 7500 {
 			t.Fatalf("got budget %v, %v, want 7500 cents", b, err)
 		}
 	}
@@ -113,7 +113,7 @@ func TestZeroBudget(t *testing.T) {
 	post(app.addExpenseItemHandler, url.Values{
 		"name": {"Lunch"}, "timestamp": {month + "-01T12:00"}, "amount": {"20"}, "category_id": {"1"},
 	})
-	if b, err := app.loadBudget(month); err != nil || b.Valid {
+	if b, err := loadBudget(app.db, month); err != nil || b.Valid {
 		t.Errorf("got budget %v, %v, want unset", b, err)
 	}
 	if home := app.getHome(); strings.Contains(home, "over budget</strong>") || !strings.Contains(home, "<td>None</td>") ||

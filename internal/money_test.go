@@ -46,7 +46,7 @@ func TestCentBalances(t *testing.T) {
 		}
 	}
 	app.checkBalance(t, "exact", month, 0, 0)
-	if form, err := app.loadExpenseForm(1); err != nil || form.Amount != "0.29" {
+	if form, err := loadExpenseForm(app.db, 1); err != nil || form.Amount != "0.29" {
 		t.Fatalf("edit form amount %q, %v", form.Amount, err)
 	}
 	values.Set("id", "2")
@@ -56,7 +56,7 @@ func TestCentBalances(t *testing.T) {
 	}
 	app.checkBalance(t, "edited", month, 0, 1)
 	slots := monthSlots(time.Now())
-	history, err := app.loadHistory(slots)
+	history, err := loadHistory(app.db, slots)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestCentBalances(t *testing.T) {
 	if last.Budget != 30 || last.Spent != 31 || last.Deficit != 1 {
 		t.Errorf("unexpected history: %+v", last)
 	}
-	trends, _, err := app.loadCategoryTrends(slots)
+	trends, _, err := loadCategoryTrends(app.db, slots)
 	if err != nil || len(trends) != 2 || trends[1].Total != 31 || trends[1].Spent[len(slots)-1] != 31 {
 		t.Errorf("unexpected trends: %+v, %v", trends, err)
 	}

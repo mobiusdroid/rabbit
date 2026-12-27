@@ -47,11 +47,11 @@ func newCategoryForm(r *http.Request) CategoryForm {
 	return form
 }
 
-// loadCategoryForm returns a form filled in with the saved category id. The error
+// loadCategoryForm returns a form filled in from db for category id. The error
 // is sql.ErrNoRows if there is no such category, or any other query failure.
-func (app *App) loadCategoryForm(id int) (CategoryForm, error) {
+func loadCategoryForm(db dbReader, id int) (CategoryForm, error) {
 	form := CategoryForm{ID: id}
-	err := app.db.QueryRow("SELECT name, COALESCE(description, '') FROM categories WHERE id = ?", id).
+	err := db.QueryRow("SELECT name, COALESCE(description, '') FROM categories WHERE id = ?", id).
 		Scan(&form.Name, &form.Description)
 	return form, err
 }
@@ -79,7 +79,7 @@ func (app *App) addCategoryHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(form.Errors) > 0 {
-		app.renderHome(w, http.StatusUnprocessableEntity, HomePage{Month: month, CategoryForm: form})
+		app.renderHome(w, r, http.StatusUnprocessableEntity, HomePage{Month: month, CategoryForm: form})
 		return
 	}
 
@@ -101,16 +101,20 @@ func (app *App) editCategoryHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	saved, err := app.loadCategoryForm(id)
+	if r.Method != http.MethodPost {
+		if id == 0 {
+			http.Error(w, "Category not found", http.StatusNotFound)
+			return
+		}
+		app.renderHome(w, r, http.StatusOK, HomePage{Month: month, CategoryEditForm: CategoryForm{ID: id}})
+		return
+	}
+	_, err = loadCategoryForm(app.db, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		http.Error(w, "Category not found", http.StatusNotFound)
 		return
 	} else if err != nil {
 		serverError(w, "load category", err)
-		return
-	}
-	if r.Method != http.MethodPost {
-		app.renderHome(w, http.StatusOK, HomePage{Month: month, CategoryEditForm: saved})
 		return
 	}
 
@@ -132,7 +136,7 @@ func (app *App) editCategoryHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(form.Errors) > 0 {
-		app.renderHome(w, http.StatusUnprocessableEntity, HomePage{Month: month, CategoryEditForm: form})
+		app.renderHome(w, r, http.StatusUnprocessableEntity, HomePage{Month: month, CategoryEditForm: form})
 		return
 	}
 

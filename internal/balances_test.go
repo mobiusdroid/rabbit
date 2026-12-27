@@ -151,7 +151,7 @@ func TestBalanceMoveRollback(t *testing.T) {
 	if !strings.Contains(logged.String(), "edit expense") || !strings.Contains(logged.String(), "failed balance") {
 		t.Errorf("missing balance failure in log: %q", logged.String())
 	}
-	form, err := app.loadExpenseForm(1)
+	form, err := loadExpenseForm(app.db, 1)
 	if err != nil || form.Timestamp != current+"-01T00:00" || form.Amount != "10.00" {
 		t.Fatalf("got expense %+v, %v", form, err)
 	}

@@ -58,6 +58,7 @@ func initializeDB(conn *sql.DB) error {
 		return err
 	}
 	if _, err := tx.Exec(`
+		CREATE INDEX IF NOT EXISTS expense_category ON expense_items(category_id);
 		CREATE INDEX IF NOT EXISTS expense_timestamp_amount ON expense_items(timestamp, amount_cents);
 		INSERT INTO monthly_budget (month, amount_cents, has_budget)
 		SELECT DISTINCT substr(timestamp, 1, 7), 0, 0 FROM expense_items

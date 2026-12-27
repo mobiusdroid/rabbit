@@ -14,7 +14,7 @@ func TestLoadHistory(t *testing.T) {
 		('2025-03', 1, 1, 0, 0), ('2025-04', 10000, 7450, 2550, 0), ('2026-03', 10000, 12000, 0, 2000), ('2026-04', 1, 1, 0, 0)`); err != nil {
 		t.Fatal(err)
 	}
-	months, err := app.loadHistory(monthSlots(time.Date(2026, 3, 31, 12, 0, 0, 0, time.UTC)))
+	months, err := loadHistory(app.db, monthSlots(time.Date(2026, 3, 31, 12, 0, 0, 0, time.UTC)))
 	if err != nil {
 		t.Fatal(err)
 	}

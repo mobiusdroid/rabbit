@@ -17,9 +17,9 @@ type HistoryMonth struct {
 	OverPath    string
 }
 
-// loadHistory returns the months in slots with their saved amounts. The error is
+// loadHistory queries db for the months in slots with their saved amounts. The error is
 // non-nil if the query fails.
-func (app *App) loadHistory(slots []MonthSlot) ([]HistoryMonth, error) {
+func loadHistory(db dbReader, slots []MonthSlot) ([]HistoryMonth, error) {
 	months := make([]HistoryMonth, len(slots))
 	indexByMonth := map[string]int{}
 	for i := range months {
@@ -27,7 +27,7 @@ func (app *App) loadHistory(slots []MonthSlot) ([]HistoryMonth, error) {
 		indexByMonth[months[i].Start.Format("2006-01")] = i
 	}
 
-	rows, err := app.db.Query("SELECT month, has_budget, amount_cents, spent_cents, surplus_cents, deficit_cents FROM monthly_budget WHERE month BETWEEN ? AND ?",
+	rows, err := db.Query("SELECT month, has_budget, amount_cents, spent_cents, surplus_cents, deficit_cents FROM monthly_budget WHERE month BETWEEN ? AND ?",
 		months[0].Start.Format("2006-01"), months[len(months)-1].Start.Format("2006-01"))
 	if err != nil {
 		return nil, err

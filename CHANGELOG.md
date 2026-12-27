@@ -16,6 +16,10 @@ All notable changes to rabbit are listed here. The format follows
 
 ### Fixed
 
+- Keep expense lists, totals, edit forms and charts consistent when another
+  request saves changes while a page loads.
+- Index expenses by category so counting expenses for each category no longer
+  requires repeated scans of the expense table.
 - Keep inline expense and category edits open and warn when the browser cannot
   confirm an update. Previously, it could send a second save request automatically.
 - Let simultaneous saves wait for SQLite's writer lock so short bursts of

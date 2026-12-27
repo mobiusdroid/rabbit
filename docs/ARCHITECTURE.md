@@ -97,13 +97,13 @@ flowchart TD
     setBudget --> setBudgetHandler["App.setBudgetHandler()"]
 
     addCategoryHandler & editCategoryHandler & deleteCategoryHandler & addExpenseItemHandler & editExpenseItemHandler & deleteExpenseItemHandler & setBudgetHandler --> parsePostForm["parsePostForm()"]
-    editCategoryHandler --> loadCategoryForm["App.loadCategoryForm()"]
+    editCategoryHandler & renderHome --> loadCategoryForm["loadCategoryForm()"]
     deleteCategoryHandler --> deleteCategory["App.deleteCategory()"]
     addCategoryHandler & editCategoryHandler --> newCategoryForm["newCategoryForm()"]
     addCategoryHandler & editCategoryHandler --> isUniqueViolation["isUniqueViolation()"]
     addExpenseItemHandler & editExpenseItemHandler --> newExpenseForm["App.newExpenseForm()"]
     addExpenseItemHandler & editExpenseItemHandler --> isForeignKeyViolation["isForeignKeyViolation()"]
-    editExpenseItemHandler --> loadExpenseForm["App.loadExpenseForm()"]
+    editExpenseItemHandler & renderHome --> loadExpenseForm["loadExpenseForm()"]
     newCategoryForm & newExpenseForm --> validateText["validateText()"]
     newExpenseForm --> validateTimestamp["validateTimestamp()"]
     newExpenseForm & setBudgetHandler --> parseAmount["parseAmount()"]
@@ -114,16 +114,16 @@ flowchart TD
     editCategoryHandler -- "heading as form" --> renderHome
     addCategoryHandler & editCategoryHandler & addExpenseItemHandler & editExpenseItemHandler & setBudgetHandler -- "invalid input (422)" --> renderHome
     renderHome & addCategoryHandler & editCategoryHandler & deleteCategoryHandler & addExpenseItemHandler & editExpenseItemHandler & deleteExpenseItemHandler & setBudgetHandler -- "unexpected failure (500)" --> serverError["serverError()"]
-    renderHome --> loadCategoriesWithItems["App.loadCategoriesWithItems()"]
-    renderHome --> loadBudget["App.loadBudget()"]
+    renderHome --> loadCategoriesWithItems["loadCategoriesWithItems()"]
+    renderHome --> loadBudget["loadBudget()"]
     homeHandler & addCategoryHandler & editCategoryHandler & addExpenseItemHandler & editExpenseItemHandler & setBudgetHandler --> selectMonth["selectMonth()"]
     addCategoryHandler & editCategoryHandler & deleteCategoryHandler & addExpenseItemHandler & editExpenseItemHandler & deleteExpenseItemHandler & setBudgetHandler --> homeURL["homeURL()"]
     homeURL --> selectMonth
-    renderHome --> loadHistory["App.loadHistory()"]
+    renderHome --> loadHistory["loadHistory()"]
     renderHome --> newHistoryChart["newHistoryChart()"]
     renderHome & validateTimestamp --> dateRange["dateRange()"]
     renderHome & selectMonth & dateRange --> monthSlots["monthSlots()"]
-    renderHome --> loadCategoryTrends["App.loadCategoryTrends()"]
+    renderHome --> loadCategoryTrends["loadCategoryTrends()"]
     renderHome --> limitTrends["limitTrends()"]
     renderHome --> newTrendChart["newTrendChart()"]
     newHistoryChart & newTrendChart --> newScale["newScale()"]
@@ -168,6 +168,11 @@ files and chart calculations have no database dependency.
 Each app uses at most four open SQLite connections. Further requests wait for a
 connection in the pool. Each connection waits up to five seconds for a busy
 database lock. A longer lock can still cause a request to fail.
+
+Each page reads saved edit fields, categories, expenses, budgets and both charts
+in one read-only transaction. SQLite takes the snapshot at the first read.
+The driver uses a deferred transaction for these reads, leaving the writer slot
+available. The transaction ends before chart construction and HTML rendering.
 
 Write transactions use `BEGIN IMMEDIATE` so a move or delete reserves the writer
 slot before reading the original month or category. This prevents competing
@@ -263,7 +268,9 @@ expense updates these totals in the same transaction, using the expense date.
 
 For edits and deletes, `execAndUpdateBalances()` reads the original month inside
 the transaction. An edit that moves an expense updates both months. Other saves
-recalculate just one month. The index on `expense_items(timestamp, amount_cents)` lets
+recalculate just one month. The index on `expense_items(category_id)` supports
+per-category counts, trend queries and reassignment when deleting a category.
+The index on `expense_items(timestamp, amount_cents)` lets
 SQLite sum spending between the first of that month and the first of the next.
 Startup still rebuilds all months to repair any missing or stale history.
 

@@ -35,7 +35,7 @@ func TestServerErrors(t *testing.T) {
 	}
 	logged := captureLogs(t)
 	for _, tc := range []struct{ path, operation string }{
-		{"/", "load categories and expenses"},
+		{"/", "begin page snapshot"},
 		{"/add-category", "add category"},
 		{"/edit-category", "load category"},
 		{"/delete-category", "delete category"},

@@ -253,3 +253,31 @@ func TestMoneyMigrationRollback(t *testing.T) {
 		t.Fatalf("failed upgrade did not restore the original database: %v", err)
 	}
 }
+
+// TestExpenseCategoryIndex checks new databases and repairs existing databases on reopen.
+func TestExpenseCategoryIndex(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "expenses.db")
+	for _, stage := range []string{"create", "upgrade", "reopen"} {
+		db, err := openDB(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var indexed bool
+		err = db.QueryRow(`SELECT EXISTS (
+			SELECT 1 FROM pragma_index_list('expense_items') i
+			JOIN pragma_index_info(i.name) c
+			WHERE c.seqno=0 AND c.name='category_id' AND i.partial=0 AND i."unique"=0
+		)`).Scan(&indexed)
+		if err != nil || !indexed {
+			t.Errorf("%s: missing category index, error %v", stage, err)
+		}
+		if stage == "create" {
+			if _, err := db.Exec("DROP INDEX IF EXISTS expense_category"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

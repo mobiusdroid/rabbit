@@ -13,11 +13,11 @@ type BudgetForm struct {
 	Errors FormErrors
 }
 
-// loadBudget returns the budget for month, given as YYYY-MM. The result is
+// loadBudget queries db for the budget for month, given as YYYY-MM. The result is
 // invalid if the month has no explicit budget, and the error is non-nil only if the query fails.
-func (app *App) loadBudget(month string) (sql.Null[Money], error) {
+func loadBudget(db dbReader, month string) (sql.Null[Money], error) {
 	var budget sql.Null[Money]
-	err := app.db.QueryRow("SELECT amount_cents FROM monthly_budget WHERE month = ? AND has_budget", month).Scan(&budget)
+	err := db.QueryRow("SELECT amount_cents FROM monthly_budget WHERE month = ? AND has_budget", month).Scan(&budget)
 	if errors.Is(err, sql.ErrNoRows) {
 		return budget, nil
 	}
@@ -49,7 +49,7 @@ func (app *App) setBudgetHandler(w http.ResponseWriter, r *http.Request) {
 	amount, msg := parseAmount(form.Amount)
 	if msg != "" {
 		form.Errors["amount"] = msg
-		app.renderHome(w, http.StatusUnprocessableEntity, HomePage{Month: month, BudgetForm: form})
+		app.renderHome(w, r, http.StatusUnprocessableEntity, HomePage{Month: month, BudgetForm: form})
 		return
 	}
 

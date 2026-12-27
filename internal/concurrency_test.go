@@ -1,14 +1,20 @@
 package internal
 
 import (
+	"context"
+	"database/sql"
+	"database/sql/driver"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"modernc.org/sqlite"
 )
 
 // submission is one independent form POST to the shared router.
@@ -191,7 +197,7 @@ func TestConcurrentExpenseEdits(t *testing.T) {
 			t.Errorf("edit returned %d, want 303", status)
 		}
 	}
-	saved, err := app.loadExpenseForm(1)
+	saved, err := loadExpenseForm(app.db, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,5 +213,117 @@ func TestConcurrentExpenseEdits(t *testing.T) {
 		if err := app.db.QueryRow("SELECT spent_cents FROM monthly_budget WHERE month=?", month).Scan(&spent); err != nil || spent != want {
 			t.Errorf("%s: got %d cents, %v, want %d", month, spent, err, want)
 		}
+	}
+}
+
+// snapshotConnector inserts a committed write between reads without relying on scheduler timing.
+type snapshotConnector struct {
+	driver.Connector
+	beforeQuery func(int)
+}
+
+// Connect opens the underlying SQLite connection with ctx and wraps its query calls.
+func (c snapshotConnector) Connect(ctx context.Context) (driver.Conn, error) {
+	conn, err := c.Connector.Connect(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &snapshotConn{
+		Conn: conn, ConnBeginTx: conn.(driver.ConnBeginTx),
+		query: conn.(driver.QueryerContext), beforeQuery: c.beforeQuery,
+	}, nil
+}
+
+type snapshotConn struct {
+	driver.Conn
+	driver.ConnBeginTx
+	query       driver.QueryerContext
+	beforeQuery func(int)
+	queries     int
+}
+
+// QueryContext runs query with args under ctx, passing the read number to the hook.
+func (c *snapshotConn) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
+	c.queries++
+	c.beforeQuery(c.queries)
+	return c.query.QueryContext(ctx, query, args)
+}
+
+// TestConcurrentPageSnapshot checks that a commit during rendering appears only on the next page.
+func TestConcurrentPageSnapshot(t *testing.T) {
+	for _, tc := range []struct {
+		name, path  string
+		writeBefore int
+	}{
+		{"after categories", "/", 2},
+		{"after expenses", "/", 3},
+		{"after expense form", "/edit-expense-item?id=1", 2},
+		{"after category form", "/edit-category?id=1", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			file := filepath.Join(t.TempDir(), "snapshot.db")
+			db, err := openDB(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			// WAL lets the writer commit while the page still holds its original snapshot.
+			if _, err := db.Exec("PRAGMA journal_mode=WAL"); err != nil {
+				t.Fatal(err)
+			}
+			writer := &App{db: db}
+			values := url.Values{"name": {"Lunch"}, "timestamp": {currentMonth() + "-02T12:00"}, "amount": {"12.34"}, "category_id": {"1"}}
+			if w := post(writer.addExpenseItemHandler, values); w.Code != http.StatusSeeOther {
+				t.Fatal(w.Code)
+			}
+			base, err := sqlite.NewConnector(file + "?_txlock=immediate")
+			if err != nil {
+				t.Fatal(err)
+			}
+			commitChanges := func(n int) {
+				if n != tc.writeBefore {
+					return
+				}
+				values.Set("id", "1")
+				values.Set("amount", "56.78")
+				if w := post(writer.editExpenseItemHandler, values); w.Code != http.StatusSeeOther {
+					t.Errorf("concurrent edit: %d", w.Code)
+				}
+				budget := url.Values{"month": {currentMonth()}, "amount": {"80.00"}}
+				if w := post(writer.setBudgetHandler, budget); w.Code != http.StatusSeeOther {
+					t.Errorf("concurrent budget: %d", w.Code)
+				}
+				if w := post(writer.editCategoryHandler, url.Values{"id": {"1"}, "name": {"Renamed"}}); w.Code != http.StatusSeeOther {
+					t.Errorf("concurrent category: %d", w.Code)
+				}
+			}
+			reader := &App{db: sql.OpenDB(snapshotConnector{base, commitChanges})}
+			defer reader.db.Close()
+			reader.db.SetMaxOpenConns(1)
+			w := httptest.NewRecorder()
+			reader.newHandler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "http://localhost"+tc.path, nil))
+			body := w.Body.String()
+			if w.Code != http.StatusOK {
+				t.Fatalf("page status %d", w.Code)
+			}
+			for _, later := range []string{"$56.78", "$80.00", `value="56.78"`, `value="80.00"`, "Renamed"} {
+				if strings.Contains(body, later) {
+					t.Errorf("snapshot contains later value %q", later)
+				}
+			}
+			for _, id := range []string{"expenses", "month-total", "history", "category-history"} {
+				_, section, _ := strings.Cut(body, `id="`+id+`"`)
+				section, _, _ = strings.Cut(section, "</section>")
+				if !strings.Contains(section, "$12.34") {
+					t.Errorf("%s missing original amount", id)
+				}
+			}
+			next := reader.getHome()
+			for _, want := range []string{"$56.78", "$80.00", "Renamed"} {
+				if !strings.Contains(next, want) {
+					t.Errorf("next page missing %q", want)
+				}
+			}
+		})
 	}
 }

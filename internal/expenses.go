@@ -71,12 +71,12 @@ func (app *App) newExpenseForm(r *http.Request) (ExpenseForm, Money, error) {
 	return form, amount, nil
 }
 
-// loadExpenseForm returns a form filled in with the saved expense item id. The
+// loadExpenseForm returns a form filled in from db for expense item id. The
 // error is sql.ErrNoRows if there is no such item, or any other query failure.
-func (app *App) loadExpenseForm(id int) (ExpenseForm, error) {
+func loadExpenseForm(db dbReader, id int) (ExpenseForm, error) {
 	form := ExpenseForm{ID: id}
 	var amount Money
-	err := app.db.QueryRow(`SELECT name, COALESCE(description, ''), timestamp, amount_cents, COALESCE(category_id, 0)
+	err := db.QueryRow(`SELECT name, COALESCE(description, ''), timestamp, amount_cents, COALESCE(category_id, 0)
 		FROM expense_items WHERE id = ?`, id).
 		Scan(&form.Name, &form.Description, &form.Timestamp, &amount, &form.CategoryID)
 	if err != nil {
@@ -121,7 +121,7 @@ func (app *App) addExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(form.Errors) > 0 {
-		app.renderHome(w, http.StatusUnprocessableEntity, HomePage{Month: month, ExpenseForm: form})
+		app.renderHome(w, r, http.StatusUnprocessableEntity, HomePage{Month: month, ExpenseForm: form})
 		return
 	}
 
@@ -143,16 +143,20 @@ func (app *App) editExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	saved, err := app.loadExpenseForm(id)
+	if r.Method != http.MethodPost {
+		if id == 0 {
+			http.Error(w, "Expense item not found", http.StatusNotFound)
+			return
+		}
+		app.renderHome(w, r, http.StatusOK, HomePage{Month: month, EditForm: ExpenseForm{ID: id}})
+		return
+	}
+	_, err = loadExpenseForm(app.db, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		http.Error(w, "Expense item not found", http.StatusNotFound)
 		return
 	} else if err != nil {
 		serverError(w, "load expense", err)
-		return
-	}
-	if r.Method != http.MethodPost {
-		app.renderHome(w, http.StatusOK, HomePage{Month: month, EditForm: saved})
 		return
 	}
 
@@ -178,7 +182,7 @@ func (app *App) editExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(form.Errors) > 0 {
-		app.renderHome(w, http.StatusUnprocessableEntity, HomePage{Month: month, EditForm: form})
+		app.renderHome(w, r, http.StatusUnprocessableEntity, HomePage{Month: month, EditForm: form})
 		return
 	}
 

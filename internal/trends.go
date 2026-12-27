@@ -21,17 +21,17 @@ type CategoryTrend struct {
 	EndY     float64
 }
 
-// loadCategoryTrends returns what was spent in each month of slots for every
+// loadCategoryTrends queries db for what was spent in each month of slots for every
 // category, oldest category first, and the index of the first month since expenses
 // were first recorded, or len(slots) if there are none. The error is non-nil if the
 // query fails.
-func (app *App) loadCategoryTrends(slots []MonthSlot) ([]CategoryTrend, int, error) {
+func loadCategoryTrends(db dbReader, slots []MonthSlot) ([]CategoryTrend, int, error) {
 	indexByMonth := map[string]int{}
 	for i, slot := range slots {
 		indexByMonth[slot.Start.Format("2006-01")] = i
 	}
 
-	rows, err := app.db.Query(`SELECT c.id, c.name, COALESCE(substr(e.timestamp, 1, 7), '') AS month, COALESCE(SUM(e.amount_cents), 0)
+	rows, err := db.Query(`SELECT c.id, c.name, COALESCE(substr(e.timestamp, 1, 7), '') AS month, COALESCE(SUM(e.amount_cents), 0)
 		FROM categories c
 		LEFT JOIN expense_items e ON e.category_id = c.id AND substr(e.timestamp, 1, 7) <= ?
 		GROUP BY c.id, month
