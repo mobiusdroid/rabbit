@@ -1,11 +1,46 @@
 # Architecture
 
 A single Go binary serves one HTML page and stores its data in SQLite.
-`main.go` only starts the app. The code, its tests, `templates/` and `static/` are all in
-`internal/`, and paths below are relative to it.
+The entry point in `main.go` parses the command line and calls `internal.Run`.
+The application and its tests share the `internal` package. The diagram uses paths
+relative to that directory.
 
 `templates/` and `static/` are built into the binary with `//go:embed`, so it runs from any
 directory and ships as one file. Edits to them show up after a rebuild, not a browser refresh.
+
+## Go file map
+
+The CLI starts in [main.go](../main.go). The files below belong to the same Go
+package. For example, `home.go` loads chart data through `history.go` and
+`trends.go`, then passes the results to the drawing functions in `charts.go`.
+
+| Source | Responsibility | Tests |
+|---|---|---|
+| [app.go](../internal/app.go) | Application state, loopback address and server lifecycle | [app_test.go](../internal/app_test.go) |
+| [server.go](../internal/server.go) | Route registration, static file serving and HTTP error reporting | [server_test.go](../internal/server_test.go) |
+| [middleware.go](../internal/middleware.go) | Security headers, host validation and upload restrictions | [middleware_test.go](../internal/middleware_test.go) |
+| [paths.go](../internal/paths.go) | Platform-specific database locations and discovery of older files | [paths_test.go](../internal/paths_test.go) |
+| [database.go](../internal/database.go) | SQLite connection pool, lock settings and constraint errors | [database_test.go](../internal/database_test.go) |
+| [migrations.go](../internal/migrations.go) | Schema creation, money migration, default category and startup repairs | [migrations_test.go](../internal/migrations_test.go) |
+| [balances.go](../internal/balances.go) | Transactional writes and recalculation of affected months | [balances_test.go](../internal/balances_test.go) |
+| [budget.go](../internal/budget.go) | Monthly budget lookup and submission | [budget_test.go](../internal/budget_test.go) |
+| [categories.go](../internal/categories.go) | Category forms, editing, deletion and expense reassignment | [categories_test.go](../internal/categories_test.go) |
+| [expenses.go](../internal/expenses.go) | Expense forms, creation, editing and deletion | [expenses_test.go](../internal/expenses_test.go) |
+| [forms.go](../internal/forms.go) | Form size limits, text validation and timestamp checks | [forms_test.go](../internal/forms_test.go) |
+| [money.go](../internal/money.go) | Decimal parsing, integer cents and dollar formatting | [money_test.go](../internal/money_test.go) |
+| [months.go](../internal/months.go) | Month selection, date limits and chart time slots | [months_test.go](../internal/months_test.go) |
+| [home.go](../internal/home.go) | Embedded assets, page assembly and monthly expense listing | [home_test.go](../internal/home_test.go) |
+| [history.go](../internal/history.go) | Monthly spending and budget data for the history chart | [history_test.go](../internal/history_test.go) |
+| [trends.go](../internal/trends.go) | Category spending queries, ranking and grouping | [trends_test.go](../internal/trends_test.go) |
+| [charts.go](../internal/charts.go) | Chart scales, gridlines, SVG bars and trend line coordinates | [charts_test.go](../internal/charts_test.go) |
+
+[helpers_test.go](../internal/helpers_test.go) provides temporary apps and request
+helpers. [concurrency_test.go](../internal/concurrency_test.go) exercises simultaneous
+requests against one database. [architecture_test.go](../internal/architecture_test.go)
+checks this file map and the diagram. [architecture_regression_test.go](../internal/architecture_regression_test.go)
+tests the checks with deliberately mismatched examples.
+
+## Request flow and dependencies
 
 `architecture_test.go` checks the diagram against the Go source, a fresh SQLite database,
 and the template and static files on disk and in the binary. Arrows between Go functions

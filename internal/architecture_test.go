@@ -85,11 +85,11 @@ func diagramFacts(doc string) (architecture, error) {
 	return facts, nil
 }
 
-// sourceFunctions returns production declarations under root keyed by their
-// diagram labels. Receiver names distinguish methods with the same name.
-func sourceFunctions(t *testing.T, root fs.FS) map[string]*ast.FuncDecl {
+// goFiles returns project Go source and test paths under root, excluding
+// dependencies, hidden directories and test fixtures.
+func goFiles(t *testing.T, root fs.FS) architecture {
 	t.Helper()
-	funcs := map[string]*ast.FuncDecl{}
+	files := architecture{}
 	err := fs.WalkDir(root, ".", func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -100,16 +100,33 @@ func sourceFunctions(t *testing.T, root fs.FS) map[string]*ast.FuncDecl {
 			}
 			return nil
 		}
-		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-			return nil
+		if strings.HasSuffix(path, ".go") {
+			files[path] = true
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return files
+}
+
+// sourceFunctions returns production declarations under root keyed by their
+// diagram labels. Receiver names distinguish methods with the same name.
+func sourceFunctions(t *testing.T, root fs.FS) map[string]*ast.FuncDecl {
+	t.Helper()
+	funcs := map[string]*ast.FuncDecl{}
+	for path := range goFiles(t, root) {
+		if strings.HasSuffix(path, "_test.go") {
+			continue
 		}
 		src, err := fs.ReadFile(root, path)
 		if err != nil {
-			return err
+			t.Fatal(err)
 		}
 		file, err := parser.ParseFile(token.NewFileSet(), path, src, parser.SkipObjectResolution)
 		if err != nil {
-			return err
+			t.Fatal(err)
 		}
 		for _, decl := range file.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
@@ -121,14 +138,10 @@ func sourceFunctions(t *testing.T, root fs.FS) map[string]*ast.FuncDecl {
 				name = strings.TrimPrefix(types.ExprString(fn.Recv.List[0].Type), "*") + "." + name
 			}
 			if funcs[name] != nil {
-				return fmt.Errorf("%s: ambiguous function label %s", path, name)
+				t.Fatalf("%s: ambiguous function label %s", path, name)
 			}
 			funcs[name] = fn
 		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
 	return funcs
 }
@@ -278,5 +291,26 @@ func TestArchitectureMatchesCode(t *testing.T) {
 	}
 	for _, diff := range code.differences(diagram) {
 		t.Error(diff)
+	}
+}
+
+// TestArchitectureFileMap checks the documented file links against both production and test files.
+func TestArchitectureFileMap(t *testing.T) {
+	doc, err := os.ReadFile("../docs/ARCHITECTURE.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, section, ok := strings.Cut(strings.ReplaceAll(string(doc), "\r\n", "\n"), "## Go file map\n")
+	if !ok {
+		t.Fatal("missing Go file map")
+	}
+	section, _, _ = strings.Cut(section, "\n## ")
+	links := regexp.MustCompile(`\]\(\.\./([^()]+\.go)\)`)
+	documented := architecture{}
+	for _, link := range links.FindAllStringSubmatch(section, -1) {
+		documented[link[1]] = true
+	}
+	for _, diff := range goFiles(t, os.DirFS("..")).differences(documented) {
+		t.Error(strings.Replace(diff, "missing from diagram:", "missing from Go file map:", 1))
 	}
 }

@@ -39,11 +39,13 @@ Use `app := newTestApp(t)` for database-backed handler tests. Each instance uses
 a temporary database with the default category and Food. Test cleanup closes its pool.
 Tests can run separate instances in parallel without sharing data.
 
-### Keeping the architecture diagram current
+### Keeping the architecture documentation current
 
 Run `go test -count=1 -run Architecture ./internal` after changing the code or
 [architecture diagram](ARCHITECTURE.md). Failures list the exact nodes and arrows
-missing on either side. Update the diagram in the same change.
+missing on either side. Update the diagram in the same change. When adding,
+renaming or moving a Go file, update the links in the [Go file map](ARCHITECTURE.md#go-file-map).
+The map includes tests as well as application code.
 
 - Use one Mermaid `flowchart TD` block. Define each node once with a unique ID and
   quoted label. Use one arrow per line, optionally grouping sources with `&`.

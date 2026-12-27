@@ -5,6 +5,9 @@ import (
 	"fmt"
 )
 
+// Identifies the default category, which can be renamed but not deleted.
+const defaultCategorySlug = "uncategorized"
+
 const amountColumn = `amount_cents INTEGER NOT NULL DEFAULT 0
 	CHECK(typeof(amount_cents) = 'integer' AND amount_cents BETWEEN 0 AND 9999999999)`
 
@@ -145,4 +148,22 @@ func tableColumns(tx *sql.Tx, table string) (map[string]bool, error) {
 		columns[column] = true
 	}
 	return columns, rows.Err()
+}
+
+// ensureDefaultCategory adds the default category in tx if it is missing. An
+// existing category named Uncategorized becomes the default instead of getting a
+// near duplicate. The error is non-nil if a query fails.
+func ensureDefaultCategory(tx *sql.Tx) error {
+	_, err := tx.Exec(`
+	UPDATE categories SET slug = ?1
+	WHERE id = (SELECT MIN(id) FROM categories WHERE LOWER(name) = 'uncategorized')
+		AND NOT EXISTS (SELECT 1 FROM categories WHERE slug = ?1)`, defaultCategorySlug)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(`
+	INSERT INTO categories (name, slug)
+	SELECT 'Uncategorized', ?1
+	WHERE NOT EXISTS (SELECT 1 FROM categories WHERE slug = ?1)`, defaultCategorySlug)
+	return err
 }
