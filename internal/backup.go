@@ -44,7 +44,12 @@ func backupDatabase(db *sql.DB, path string) error {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tmp.Name())
+	defer func() {
+		// A successful rename already removed the temporary path.
+		if err := os.Remove(tmp.Name()); err != nil && !os.IsNotExist(err) {
+			log.Printf("Could not remove temporary database backup %s: %v", tmp.Name(), err)
+		}
+	}()
 	// Use a second connection while BEGIN IMMEDIATE prevents changes between
 	// the snapshot and migration. SQLite includes committed WAL pages in the copy.
 	_, err = db.Exec("VACUUM INTO ?", tmp.Name())

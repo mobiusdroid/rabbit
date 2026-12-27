@@ -201,8 +201,9 @@ func TestConcurrentExpenseEdits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !(saved.Timestamp == months[1]+"-01T12:00" && saved.Amount == "2.00" ||
-		saved.Timestamp == months[2]+"-01T12:00" && saved.Amount == "3.00") {
+	firstEdit := saved.Timestamp == months[1]+"-01T12:00" && saved.Amount == "2.00"
+	secondEdit := saved.Timestamp == months[2]+"-01T12:00" && saved.Amount == "3.00"
+	if !firstEdit && !secondEdit {
 		t.Fatalf("neither edit survived intact: %+v", saved)
 	}
 	for i, month := range months {
