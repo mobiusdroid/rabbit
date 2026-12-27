@@ -248,10 +248,10 @@
                         <svg x="{{.X}}%" width="{{.Width}}%">
                             {{template "month-label" .MonthSlot}}
                             <svg x="50%">
-                                {{with .SpentPath}}<path class="{{if gt $month.Budget 0.0}}spent{{else}}no-budget{{end}}" d="{{.}}"/>{{end}}
+                                {{with .SpentPath}}<path class="{{if $month.HasBudget}}spent{{else}}no-budget{{end}}" d="{{.}}"/>{{end}}
                                 {{with .SurplusPath}}<path class="surplus" d="{{.}}"/>{{end}}
                                 {{with .OverPath}}<path class="over" d="{{.}}"/>{{end}}
-                                {{if gt .Budget 0.0}}<line class="budget-line" x1="-11" x2="11" y1="{{.BudgetY}}" y2="{{.BudgetY}}"/>{{end}}
+                                {{if .HasBudget}}<line class="budget-line" x1="-11" x2="11" y1="{{.BudgetY}}" y2="{{.BudgetY}}"/>{{end}}
                             </svg>
                         </svg>
                         {{end}}
@@ -262,8 +262,8 @@
                             <div class="tip">
                                 <strong>{{.Start.Format "January 2006"}}</strong>
                                 {{if .Recorded}}
-                                <div><span><i class="{{if gt .Budget 0.0}}spent{{else}}no-budget{{end}}"></i>Spent</span> <span>${{printf "%.2f" .Spent}}</span></div>
-                                {{if gt .Budget 0.0}}
+                                <div><span><i class="{{if .HasBudget}}spent{{else}}no-budget{{end}}"></i>Spent</span> <span>${{printf "%.2f" .Spent}}</span></div>
+                                {{if .HasBudget}}
                                 <div><span><i class="budget-key"></i>Budget</span> <span>${{printf "%.2f" .Budget}}</span></div>
                                 {{if gt .Deficit 0.0}}
                                 <div><span><i class="over"></i>Deficit</span> <span>${{printf "%.2f" .Deficit}}</span></div>
@@ -297,10 +297,10 @@
                         {{range .Months}}{{if .Recorded}}
                         <tr>
                             <td>{{.Start.Format "Jan 2006"}}</td>
-                            <td>{{if gt .Budget 0.0}}${{printf "%.2f" .Budget}}{{else}}None{{end}}</td>
+                            <td>{{if .HasBudget}}${{printf "%.2f" .Budget}}{{else}}None{{end}}</td>
                             <td>${{printf "%.2f" .Spent}}</td>
-                            <td>${{printf "%.2f" .Surplus}}</td>
-                            <td>{{if gt .Budget 0.0}}${{printf "%.2f" .Deficit}}{{else}}–{{end}}</td>
+                            <td>{{if .HasBudget}}${{printf "%.2f" .Surplus}}{{else}}–{{end}}</td>
+                            <td>{{if .HasBudget}}${{printf "%.2f" .Deficit}}{{else}}–{{end}}</td>
                         </tr>
                         {{end}}{{end}}
                     </tbody>

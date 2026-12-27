@@ -229,6 +229,7 @@ func TestCategoryDisappearsDuringSave(t *testing.T) {
 			if w := post(addExpenseItemHandler, values); w.Code != http.StatusSeeOther {
 				t.Fatal(w.Code)
 			}
+			post(setBudgetHandler, url.Values{"month": {currentMonth()}, "amount": {"10"}})
 			handler := addExpenseItemHandler
 			if operation == "UPDATE" {
 				handler = editExpenseItemHandler
@@ -250,7 +251,7 @@ func TestCategoryDisappearsDuringSave(t *testing.T) {
 			if err != nil || form.Amount != "5.00" || form.CategoryID != 1 || countRows(t, "expense_items") != 1 {
 				t.Errorf("expenses changed after rejected save: %+v, %v", form, err)
 			}
-			checkBalance(t, operation, currentMonth(), 0, 5)
+			checkBalance(t, operation, currentMonth(), 5, 0)
 		})
 	}
 }

@@ -17,12 +17,14 @@ const (
 )
 
 // HistoryMonth is one month of the spending chart. Recorded is false if the month
-// has no monthly_budget row, which leaves the amounts at 0. BudgetY is in pixels, and
+// has no monthly_budget row, and HasBudget distinguishes a saved zero from an unset budget.
+// BudgetY is in pixels, and
 // SpentPath, SurplusPath and OverPath are SVG paths, empty when there is nothing
 // to draw.
 type HistoryMonth struct {
 	MonthSlot
 	Recorded    bool
+	HasBudget   bool
 	Budget      float64
 	Spent       float64
 	Surplus     float64
@@ -83,7 +85,7 @@ func loadHistory(slots []MonthSlot) ([]HistoryMonth, error) {
 		indexByMonth[months[i].Start.Format("2006-01")] = i
 	}
 
-	rows, err := db.Query("SELECT month, amount, surplus, deficit FROM monthly_budget WHERE month BETWEEN ? AND ?",
+	rows, err := db.Query("SELECT month, has_budget, amount, spent, surplus, deficit FROM monthly_budget WHERE month BETWEEN ? AND ?",
 		months[0].Start.Format("2006-01"), months[len(months)-1].Start.Format("2006-01"))
 	if err != nil {
 		return nil, err
@@ -92,14 +94,14 @@ func loadHistory(slots []MonthSlot) ([]HistoryMonth, error) {
 
 	for rows.Next() {
 		var month string
-		var budget, surplus, deficit float64
-		if err := rows.Scan(&month, &budget, &surplus, &deficit); err != nil {
+		var m HistoryMonth
+		if err := rows.Scan(&month, &m.HasBudget, &m.Budget, &m.Spent, &m.Surplus, &m.Deficit); err != nil {
 			return nil, err
 		}
 		if i, ok := indexByMonth[month]; ok {
-			m := &months[i]
-			m.Recorded, m.Budget, m.Surplus, m.Deficit = true, budget, surplus, deficit
-			m.Spent = math.Round((budget-surplus+deficit)*100) / 100
+			m.MonthSlot = slots[i]
+			m.Recorded = true
+			months[i] = m
 		}
 	}
 	return months, rows.Err()
@@ -111,6 +113,10 @@ func newHistoryChart(months []HistoryMonth) HistoryChart {
 	chart := HistoryChart{Months: months}
 	var largest float64
 	for _, m := range months {
+		if m.HasBudget {
+			// Even a zero budget with no spending needs a visible baseline and table row.
+			largest = max(largest, 1)
+		}
 		largest = max(largest, m.Budget, m.Spent)
 	}
 	if largest == 0 {
@@ -122,8 +128,10 @@ func newHistoryChart(months []HistoryMonth) HistoryChart {
 	for i := range months {
 		m := &months[i]
 		m.BudgetY = y(m.Budget)
-		if m.Budget > 0 && m.Spent > m.Budget {
-			m.SpentPath = barPath(chartBottom, m.BudgetY, false)
+		if m.HasBudget && m.Spent > m.Budget {
+			if m.Budget > 0 {
+				m.SpentPath = barPath(chartBottom, m.BudgetY, false)
+			}
 			m.OverPath = barPath(m.BudgetY, y(m.Spent), true)
 			continue
 		}

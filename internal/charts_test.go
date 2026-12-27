@@ -11,8 +11,8 @@ import (
 // TestLoadHistory checks the 12 month range and the totals, across a year boundary.
 func TestLoadHistory(t *testing.T) {
 	setupDB(t)
-	if _, err := db.Exec(`INSERT INTO monthly_budget (month, amount, surplus, deficit) VALUES
-		('2025-03', 1, 0, 0), ('2025-04', 100, 25.5, 0), ('2026-03', 100, 0, 20), ('2026-04', 1, 0, 0)`); err != nil {
+	if _, err := db.Exec(`INSERT INTO monthly_budget (month, amount, spent, surplus, deficit) VALUES
+		('2025-03', 1, 1, 0, 0), ('2025-04', 100, 74.5, 25.5, 0), ('2026-03', 100, 120, 0, 20), ('2026-04', 1, 1, 0, 0)`); err != nil {
 		t.Fatal(err)
 	}
 	months, err := loadHistory(monthSlots(time.Date(2026, 3, 31, 12, 0, 0, 0, time.UTC)))
@@ -39,11 +39,11 @@ func TestLoadHistory(t *testing.T) {
 func TestNewHistoryChart(t *testing.T) {
 	chart := newHistoryChart([]HistoryMonth{
 		{},
-		{Budget: 100, Spent: 50},
-		{Budget: 250, Spent: 500},
+		{HasBudget: true, Budget: 100, Spent: 50},
+		{HasBudget: true, Budget: 250, Spent: 500},
 		{Spent: 20},
-		{Budget: 100},
-		{Budget: 100, Spent: 100},
+		{HasBudget: true, Budget: 100},
+		{HasBudget: true, Budget: 100, Spent: 100},
 	})
 	if n := len(chart.Ticks); n != 6 || chart.Ticks[5].Label != "$500" || chart.Ticks[5].Y != chartTop || chart.Ticks[0].Y != chartBottom {
 		t.Errorf("got ticks %v, want $0 to $500 over the full height", chart.Ticks)
@@ -227,7 +227,7 @@ func TestHistoryIsShown(t *testing.T) {
 	} else if !strings.Contains(home, "<td>–</td>") || strings.Contains(home, "<td>$30.00</td>\n                        </tr>") {
 		t.Error("a month without a budget should show a dash as its deficit")
 	}
-	post(setBudgetHandler, url.Values{"amount": {"20"}})
+	post(setBudgetHandler, url.Values{"month": {currentMonth()}, "amount": {"20"}})
 	home := getHome()
 	for _, want := range []string{`<path class="spent"`, `<path class="over"`, `class="budget-line"`, `<i class="over"></i>Deficit</span> <span>$10.00</span>`, "<td>$10.00</td>"} {
 		if !strings.Contains(home, want) {

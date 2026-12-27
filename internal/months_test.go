@@ -38,7 +38,7 @@ func TestPreviousMonth(t *testing.T) {
 	setupDB(t)
 	start := monthSlots(time.Now())[8].Start
 	month, home := start.Format("2006-01"), "/?month="+start.Format("2006-01")
-	post(setBudgetHandler, url.Values{"amount": {"500"}})
+	post(setBudgetHandler, url.Values{"month": {currentMonth()}, "amount": {"500"}})
 
 	expense := url.Values{
 		"id": {"1"}, "name": {"Old lunch"}, "timestamp": {month + "-28T10:00"}, "amount": {"30"}, "category_id": {"2"}, "month": {month},

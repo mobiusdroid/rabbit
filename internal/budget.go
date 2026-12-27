@@ -14,10 +14,10 @@ type BudgetForm struct {
 }
 
 // loadBudget returns the budget for month, given as YYYY-MM. The result is
-// invalid if the month has no row, and the error is non-nil only if the query fails.
+// invalid if the month has no explicit budget, and the error is non-nil only if the query fails.
 func loadBudget(month string) (sql.NullFloat64, error) {
 	var budget sql.NullFloat64
-	err := db.QueryRow("SELECT amount FROM monthly_budget WHERE month = ?", month).Scan(&budget)
+	err := db.QueryRow("SELECT amount FROM monthly_budget WHERE month = ? AND has_budget", month).Scan(&budget)
 	if errors.Is(err, sql.ErrNoRows) {
 		return budget, nil
 	}
@@ -38,8 +38,9 @@ func setBudgetHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Falling back to the current month here would overwrite the wrong budget.
-	month, ok := selectMonth(r.PostFormValue("month"))
-	if !ok {
+	value := r.PostFormValue("month")
+	month, ok := selectMonth(value)
+	if value == "" || !ok {
 		http.Error(w, "Choose one of the last 12 months", http.StatusBadRequest)
 		return
 	}
@@ -52,12 +53,12 @@ func setBudgetHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	err := execAndUpdateBalances(`INSERT INTO monthly_budget (month, amount) VALUES (?, ?)
-		ON CONFLICT (month) DO UPDATE SET amount = excluded.amount`,
+		ON CONFLICT (month) DO UPDATE SET amount = excluded.amount, has_budget = 1`,
 		month.Format("2006-01"), form.Amount)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 
-	http.Redirect(w, r, homeURL(r.FormValue("month")), http.StatusSeeOther)
+	http.Redirect(w, r, homeURL(value), http.StatusSeeOther)
 }

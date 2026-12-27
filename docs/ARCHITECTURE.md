@@ -133,7 +133,7 @@ The page shows one month, given as `month=YYYY-MM` in the address, and the dropd
 the same 12 months as the charts. Every form and link carries the month along so that saving
 something returns to it. The exception is adding an expense, which goes to the month the
 expense is dated in. A missing or unknown month means the current one, except when setting a
-budget, where an unknown month is refused so that it cannot overwrite the wrong budget.
+budget, where a missing, empty or unknown month is refused so that it cannot overwrite the wrong budget.
 Expenses can only be dated within the same 12 months, through the end of the current one, so
 none can be saved where the page cannot show it.
 
@@ -154,15 +154,17 @@ default category, including when it has been renamed.
 `monthly_budget` holds one overall budget per month, keyed by `month` as `YYYY-MM` text in
 the server's local time. A budget is saved for the month being viewed and replaces that
 month's earlier amount. A new month has no row until a budget is saved or an expense
-is dated in it. If the expense comes first, the row gets an `amount` of 0, so all of that
-month's spending counts as a deficit until a budget is set.
+is dated in it. The `has_budget` flag distinguishes a saved $0 budget from a month
+with spending and no budget. Saving any amount, including zero, sets the flag.
 
-Each row also saves the month's `surplus` (budget left) and `deficit` (amount overspent).
-At most one is above zero, and both are zero when the budget is spent exactly. They are
-updated in the same transaction as every budget change and every added, edited or deleted
-expense. An expense counts towards the month it is dated, not the month it was entered, so
-a late entry corrects a past month. `openDB()` adds the columns to older databases and
-fills them in.
+Each row records total spending in `spent`. Without a budget, both `surplus` and
+`deficit` stay zero. With a budget, they record the amount left or overspent.
+An explicit $0 budget makes all spending a deficit. Every change to a budget or
+expense updates these totals in the same transaction, using the expense date.
+
+On upgrade, `addBalanceColumns()` rebuilds spending from expenses and treats legacy
+zero amounts as unset. Older databases stored the same value for automatic rows
+and intentional zero budgets. Save $0 again to mark a month as explicitly budgeted.
 
 ## Spending charts
 
@@ -171,11 +173,9 @@ Go works out the positions and the template draws them as inline SVG, so they ne
 JavaScript or extra library. Each month has an HTML popup with its figures, shown by CSS
 while the month is hovered or focused.
 
-The first compares total spending with the budget. It reads only `monthly_budget`, since a
-month's total is `amount - surplus + deficit`. Money left under the budget is drawn in pale
-green and spending over it in red. A month with an `amount` of 0 is drawn in gray as having
-no budget, with a dash for its deficit in the table below the chart, and a month without a
-row is left empty.
+The first compares spending with the budget using `monthly_budget`. Money left under
+budget is pale green and spending over budget is red. Unbudgeted spending is gray
+with dashes for surplus and deficit. A month without a row is left empty.
 
 The second has a line per category and ignores budgets, so it reads `expense_items`. The
 lines start at the first month with any expense, so earlier months do not look like months

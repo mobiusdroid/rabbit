@@ -23,15 +23,17 @@ const defaultCategorySlug = "uncategorized"
 
 // Recomputing every month, rather than adjusting one, keeps the saved balances
 // right when an edit moves an expense from one month to another. Months with
-// expenses but no budget get a budget of 0, so their spending is still recorded.
+// expenses but no budget still need a history row to record spending.
 const updateBalancesSQL = `
-	INSERT INTO monthly_budget (month, amount)
-	SELECT DISTINCT substr(timestamp, 1, 7), 0 FROM expense_items
+	INSERT INTO monthly_budget (month, amount, has_budget)
+	SELECT DISTINCT substr(timestamp, 1, 7), 0, 0 FROM expense_items
 	WHERE substr(timestamp, 1, 7) NOT IN (SELECT month FROM monthly_budget);
 	UPDATE monthly_budget
-	SET surplus = MAX(balances.balance, 0), deficit = MAX(-balances.balance, 0)
+	SET spent = balances.total,
+		surplus = CASE WHEN has_budget THEN MAX(ROUND(amount - balances.total, 2), 0) ELSE 0 END,
+		deficit = CASE WHEN has_budget THEN MAX(ROUND(balances.total - amount, 2), 0) ELSE 0 END
 	FROM (
-		SELECT b.id, ROUND(b.amount - COALESCE(SUM(e.amount), 0), 2) AS balance
+		SELECT b.id, ROUND(COALESCE(SUM(e.amount), 0), 2) AS total
 		FROM monthly_budget b
 		LEFT JOIN expense_items e ON substr(e.timestamp, 1, 7) = b.month
 		GROUP BY b.id
@@ -129,6 +131,8 @@ func openDB(path string) (*sql.DB, error) {
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		month TEXT UNIQUE NOT NULL,
 		amount DECIMAL(10, 2) NOT NULL,
+		has_budget INTEGER NOT NULL DEFAULT 1,
+		spent DECIMAL(10, 2) NOT NULL DEFAULT 0,
 		surplus DECIMAL(10, 2) NOT NULL DEFAULT 0,
 		deficit DECIMAL(10, 2) NOT NULL DEFAULT 0
 	);`); err != nil {
@@ -153,26 +157,39 @@ func openDB(path string) (*sql.DB, error) {
 	return conn, nil
 }
 
-// addBalanceColumns adds the surplus and deficit columns to the monthly_budget
-// table of conn if they are missing, and fills them in for every month that has
-// a budget or expenses.
-// The error is non-nil if a query fails.
+// addBalanceColumns upgrades missing budget columns in conn and recomputes
+// spending and balances. Any failure rolls back the upgrade and returns the error.
 func addBalanceColumns(conn *sql.DB) error {
-	for _, column := range []string{"surplus", "deficit"} {
+	tx, err := conn.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	for _, column := range []string{"surplus", "deficit", "spent", "has_budget"} {
 		var exists bool
-		err := conn.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('monthly_budget') WHERE name = ?)", column).Scan(&exists)
+		err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('monthly_budget') WHERE name = ?)", column).Scan(&exists)
 		if err != nil {
 			return err
 		}
 		if exists {
 			continue
 		}
-		if _, err := conn.Exec("ALTER TABLE monthly_budget ADD COLUMN " + column + " DECIMAL(10, 2) NOT NULL DEFAULT 0"); err != nil {
+		if column == "has_budget" {
+			// Legacy zero amounts were indistinguishable from placeholders and displayed as unset in history.
+			_, err = tx.Exec(`ALTER TABLE monthly_budget ADD COLUMN has_budget INTEGER NOT NULL DEFAULT 1;
+				UPDATE monthly_budget SET has_budget = 0 WHERE amount = 0`)
+		} else {
+			_, err = tx.Exec("ALTER TABLE monthly_budget ADD COLUMN " + column + " DECIMAL(10, 2) NOT NULL DEFAULT 0")
+		}
+		if err != nil {
 			return err
 		}
 	}
-	_, err := conn.Exec(updateBalancesSQL)
-	return err
+	if _, err := tx.Exec(updateBalancesSQL); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // ensureDefaultCategory adds the default category to conn if it is missing. An
@@ -195,7 +212,7 @@ func ensureDefaultCategory(conn *sql.DB) error {
 
 // execAndUpdateBalances runs query, a write to expense_items or monthly_budget,
 // with args and then updates the surplus and deficit of every month, adding a
-// budget of 0 for any month that has expenses but no budget.
+// history row for any month that has expenses but no budget.
 // If either step fails, neither is saved and the error is returned.
 func execAndUpdateBalances(query string, args ...any) error {
 	tx, err := db.Begin()

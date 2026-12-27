@@ -12,7 +12,7 @@ import (
 func TestSetBudget(t *testing.T) {
 	setupDB(t)
 	for _, amount := range []string{"100", "250.50"} {
-		if w := post(setBudgetHandler, url.Values{"amount": {amount}}); w.Code != http.StatusSeeOther {
+		if w := post(setBudgetHandler, url.Values{"month": {currentMonth()}, "amount": {amount}}); w.Code != http.StatusSeeOther {
 			t.Fatalf("got status %d, want %d", w.Code, http.StatusSeeOther)
 		}
 	}
@@ -32,8 +32,8 @@ func TestSetBudget(t *testing.T) {
 // TestInvalidBudgetIsRejected checks bad input is redisplayed and the saved budget kept.
 func TestInvalidBudgetIsRejected(t *testing.T) {
 	setupDB(t)
-	post(setBudgetHandler, url.Values{"amount": {"100"}})
-	w := post(setBudgetHandler, url.Values{"amount": {"-5"}})
+	post(setBudgetHandler, url.Values{"month": {currentMonth()}, "amount": {"100"}})
+	w := post(setBudgetHandler, url.Values{"month": {currentMonth()}, "amount": {"-5"}})
 	if w.Code != http.StatusUnprocessableEntity {
 		t.Errorf("got status %d, want %d", w.Code, http.StatusUnprocessableEntity)
 	}
@@ -60,7 +60,7 @@ func TestBudgetSummary(t *testing.T) {
 					"name": {"Gum"}, "timestamp": {time.Now().Format("2006-01-02T15:04")}, "amount": {amount}, "category_id": {"1"},
 				})
 			}
-			post(setBudgetHandler, url.Values{"amount": {tc.budget}})
+			post(setBudgetHandler, url.Values{"month": {currentMonth()}, "amount": {tc.budget}})
 			if !strings.Contains(getHome(), tc.want) {
 				t.Errorf("page is missing %q", tc.want)
 			}
@@ -119,7 +119,7 @@ func TestBalanceIsSaved(t *testing.T) {
 	}
 
 	post(addExpenseItemHandler, expense("", month, "0.1"))
-	post(setBudgetHandler, url.Values{"amount": {"0.3"}})
+	post(setBudgetHandler, url.Values{"month": {currentMonth()}, "amount": {"0.3"}})
 	checkBalance(t, "set budget", month, 0.2, 0)
 	checkBalance(t, "set budget", earlierMonth(), 50, 0)
 
@@ -136,12 +136,11 @@ func TestBalanceIsSaved(t *testing.T) {
 	post(deleteExpenseItemHandler, url.Values{"id": {"3"}})
 	checkBalance(t, "delete", earlierMonth(), 50, 0)
 
-	post(setBudgetHandler, url.Values{"amount": {"0.1"}})
+	post(setBudgetHandler, url.Values{"month": {currentMonth()}, "amount": {"0.1"}})
 	checkBalance(t, "lower budget", month, 0, 0.2)
 }
 
-// TestExpenseWithoutBudget checks a month's first expense creates a budget of 0,
-// which setting a budget later replaces.
+// TestExpenseWithoutBudget checks spending is recorded before a budget is set.
 func TestExpenseWithoutBudget(t *testing.T) {
 	setupDB(t)
 	month := currentMonth()
@@ -152,19 +151,72 @@ func TestExpenseWithoutBudget(t *testing.T) {
 	}
 
 	post(addExpenseItemHandler, expense(month))
-	checkBalance(t, "add", month, 0, 20)
-	var amount float64
-	if err := db.QueryRow("SELECT amount FROM monthly_budget WHERE month = ?", month).Scan(&amount); err != nil || amount != 0 {
-		t.Errorf("got amount %v, %v, want 0", amount, err)
+	checkBalance(t, "add", month, 0, 0)
+	var spent float64
+	if err := db.QueryRow("SELECT spent FROM monthly_budget WHERE month = ? AND NOT has_budget", month).Scan(&spent); err != nil || spent != 20 {
+		t.Errorf("got spending %v, %v, want 20", spent, err)
 	}
 
-	post(setBudgetHandler, url.Values{"amount": {"100"}})
+	post(setBudgetHandler, url.Values{"month": {currentMonth()}, "amount": {"100"}})
 	checkBalance(t, "set budget", month, 80, 0)
 
 	post(editExpenseItemHandler, expense(earlierMonth()))
 	checkBalance(t, "move to another month", month, 100, 0)
-	checkBalance(t, "move to another month", earlierMonth(), 0, 20)
+	checkBalance(t, "move to another month", earlierMonth(), 0, 0)
 	if n := countRows(t, "monthly_budget"); n != 2 {
 		t.Errorf("got %d budgets, want 2", n)
+	}
+}
+
+// TestMissingBudgetMonth checks that an omitted or empty month cannot overwrite the current budget.
+func TestMissingBudgetMonth(t *testing.T) {
+	setupDB(t)
+	post(setBudgetHandler, url.Values{"month": {currentMonth()}, "amount": {"75"}})
+	for _, values := range []url.Values{{"amount": {"5"}}, {"month": {""}, "amount": {"5"}}} {
+		if w := post(setBudgetHandler, values); w.Code != http.StatusBadRequest {
+			t.Errorf("got status %d, want 400", w.Code)
+		}
+		if b, err := loadBudget(currentMonth()); err != nil || !b.Valid || b.Float64 != 75 {
+			t.Fatalf("got budget %v, %v, want 75", b, err)
+		}
+	}
+}
+
+// TestZeroBudget checks the summary and history distinguish an unset budget from an explicit zero.
+func TestZeroBudget(t *testing.T) {
+	setupDB(t)
+	month := currentMonth()
+	post(addExpenseItemHandler, url.Values{
+		"name": {"Lunch"}, "timestamp": {month + "-01T12:00"}, "amount": {"20"}, "category_id": {"1"},
+	})
+	if b, err := loadBudget(month); err != nil || b.Valid {
+		t.Errorf("got budget %v, %v, want unset", b, err)
+	}
+	if home := getHome(); strings.Contains(home, "over budget</strong>") || !strings.Contains(home, "<td>None</td>") ||
+		!strings.Contains(home, "<td>$20.00</td>") {
+		t.Error("unbudgeted spending should appear without a deficit")
+	}
+	checkBalance(t, "unset", month, 0, 0)
+	if w := post(setBudgetHandler, url.Values{"month": {month}, "amount": {"0"}}); w.Code != http.StatusSeeOther {
+		t.Fatal(w.Code)
+	}
+	checkBalance(t, "zero", month, 0, 20)
+	home := getHome()
+	for _, want := range []string{"of $0.00 budget", "$20.00 over budget", `<path class="over"`, "<td>$0.00</td>", "Deficit</span> <span>$20.00</span>"} {
+		if !strings.Contains(home, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	if strings.Contains(home, "<td>None</td>") || strings.Contains(home, `<path class="no-budget"`) {
+		t.Error("explicit zero shown as unset")
+	}
+}
+
+// TestZeroBudgetWithoutSpending checks a zero budget is visible even when the chart has no positive values.
+func TestZeroBudgetWithoutSpending(t *testing.T) {
+	setupDB(t)
+	post(setBudgetHandler, url.Values{"month": {currentMonth()}, "amount": {"0"}})
+	if home := getHome(); !strings.Contains(home, "of $0.00 budget") || !strings.Contains(home, "<td>$0.00</td>") {
+		t.Error("missing zero budget in summary or history")
 	}
 }

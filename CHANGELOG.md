@@ -8,6 +8,10 @@ All notable changes to rabbit are listed here. The format follows
 
 ### Fixed
 
+- Require a valid month when saving a budget to prevent unintended updates to the current month.
+- Show spending without a budget separately from spending against a $0 budget.
+  Earlier versions stored both the same way. Existing zero amounts are treated as unset.
+  Save $0 again for any month where you intended a zero budget.
 - Keep the largest spending categories visible when totals tie, and show all eight
   individual lines when only eight categories have spending.
 - Reject expense saves if the selected category was deleted during submission.

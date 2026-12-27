@@ -91,6 +91,7 @@ func TestDeleteCategory(t *testing.T) {
 	setupDB(t)
 	post(editCategoryHandler, url.Values{"id": {"1"}, "name": {"Other"}})
 	for _, month := range []string{currentMonth(), earlierMonth()} {
+		post(setBudgetHandler, url.Values{"month": {month}, "amount": {"0"}})
 		post(addExpenseItemHandler, url.Values{
 			"name": {"Lunch"}, "timestamp": {month + "-01T00:00"}, "amount": {"5"}, "category_id": {"2"},
 		})

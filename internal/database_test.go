@@ -3,6 +3,8 @@ package internal
 import (
 	"bytes"
 	"log"
+	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -243,15 +245,66 @@ func TestRepairOrphanedExpenses(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var recovered, valid, deficit int
+		var recovered, valid, spent int
 		err = conn.QueryRow(`SELECT SUM(CASE WHEN c.slug = ? THEN e.amount ELSE 0 END),
 			SUM(CASE WHEN c.name = 'Food' THEN e.amount ELSE 0 END),
-			(SELECT deficit FROM monthly_budget WHERE month = '2026-01')
+			(SELECT spent FROM monthly_budget WHERE month = '2026-01')
 			FROM expense_items e JOIN categories c ON e.category_id = c.id`, defaultCategorySlug).
-			Scan(&recovered, &valid, &deficit)
+			Scan(&recovered, &valid, &spent)
 		conn.Close()
-		if err != nil || recovered != 25 || valid != 10 || deficit != 35 {
-			t.Fatalf("got default %d, Food %d, deficit %d, %v", recovered, valid, deficit, err)
+		if err != nil || recovered != 25 || valid != 10 || spent != 35 {
+			t.Fatalf("got default %d, Food %d, spent %d, %v", recovered, valid, spent, err)
+		}
+	}
+}
+
+// TestBudgetUpgrade checks legacy zeros become unset once and newly saved zeros survive reopening.
+func TestBudgetUpgrade(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.db")
+	month := currentMonth()
+	old, err := openDB(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = old.Exec(`
+		ALTER TABLE monthly_budget DROP COLUMN has_budget;
+		ALTER TABLE monthly_budget DROP COLUMN spent;
+		INSERT INTO monthly_budget (month, amount, deficit) VALUES (?1, 0, 20), ('2000-02', 50, 0);
+		INSERT INTO expense_items (name, timestamp, amount, category_id) VALUES ('Lunch', ?1 || '-01T12:00', 20, 1);`, month)
+	old.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, explicit := range []bool{false, true} {
+		conn, err := openDB(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { conn.Close() })
+		var set bool
+		var spent, deficit int
+		if err := conn.QueryRow("SELECT has_budget, spent, deficit FROM monthly_budget WHERE month = ?", month).Scan(&set, &spent, &deficit); err != nil {
+			t.Fatal(err)
+		}
+		wantDeficit := 0
+		if explicit {
+			wantDeficit = 20
+		}
+		if set != explicit || spent != 20 || deficit != wantDeficit {
+			t.Errorf("explicit %v: got set %v, spent %d, deficit %d", explicit, set, spent, deficit)
+		}
+		var amount int
+		if err := conn.QueryRow("SELECT amount FROM monthly_budget WHERE month = '2000-02' AND has_budget").Scan(&amount); err != nil || amount != 50 {
+			t.Fatalf("got budget %d, %v, want 50", amount, err)
+		}
+		if !explicit {
+			previous := db
+			db = conn
+			w := post(setBudgetHandler, url.Values{"month": {month}, "amount": {"0"}})
+			db = previous
+			if w.Code != http.StatusSeeOther {
+				t.Fatal(w.Code)
+			}
 		}
 	}
 }

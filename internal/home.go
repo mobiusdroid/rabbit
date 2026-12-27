@@ -25,7 +25,7 @@ var homeTemplate = template.Must(template.New("index.html").Funcs(template.FuncM
 // HomePage is the data rendered by templates/index.html. Month is the start of the
 // month being viewed, which callers of renderHome must set, and Months lists the
 // ones that can be chosen, newest first. MinDate and MaxDate limit the date inputs to
-// those months. Budget is invalid when Month has neither a budget nor expenses, and
+// those months. Budget is invalid when Month has no explicit budget, and
 // Remaining is negative when overspent.
 // EditForm replaces the table row of the item it edits, if its ID is set, and
 // CategoryEditForm does the same for a category's heading. DefaultCategory is the
