@@ -60,7 +60,7 @@ func newExpenseForm(r *http.Request) (ExpenseForm, error) {
 	}
 	form.CategoryID = id
 
-	// SQLite ignores foreign keys by default, so the insert would not catch this.
+	// Report a missing category alongside any other field errors before attempting a write.
 	var exists bool
 	if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM categories WHERE id = ?)", id).Scan(&exists); err != nil {
 		return form, err
@@ -109,15 +109,18 @@ func addExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	if len(form.Errors) == 0 {
+		err = execAndUpdateBalances("INSERT INTO expense_items (name, description, timestamp, amount, category_id) VALUES (?, ?, ?, ?, ?)",
+			form.Name, form.Description, form.Timestamp, form.Amount, form.CategoryID)
+		if isForeignKeyViolation(err) {
+			form.Errors["category_id"] = "Choose an existing category."
+		} else if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+	}
 	if len(form.Errors) > 0 {
 		renderHome(w, http.StatusUnprocessableEntity, HomePage{Month: month, ExpenseForm: form})
-		return
-	}
-
-	err = execAndUpdateBalances("INSERT INTO expense_items (name, description, timestamp, amount, category_id) VALUES (?, ?, ?, ?, ?)",
-		form.Name, form.Description, form.Timestamp, form.Amount, form.CategoryID)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 
@@ -158,15 +161,18 @@ func editExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	form.ID = id
+	if len(form.Errors) == 0 {
+		err = execAndUpdateBalances("UPDATE expense_items SET name = ?, description = ?, timestamp = ?, amount = ?, category_id = ? WHERE id = ?",
+			form.Name, form.Description, form.Timestamp, form.Amount, form.CategoryID, id)
+		if isForeignKeyViolation(err) {
+			form.Errors["category_id"] = "Choose an existing category."
+		} else if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+	}
 	if len(form.Errors) > 0 {
 		renderHome(w, http.StatusUnprocessableEntity, HomePage{Month: month, EditForm: form})
-		return
-	}
-
-	err = execAndUpdateBalances("UPDATE expense_items SET name = ?, description = ?, timestamp = ?, amount = ?, category_id = ? WHERE id = ?",
-		form.Name, form.Description, form.Timestamp, form.Amount, form.CategoryID, id)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 

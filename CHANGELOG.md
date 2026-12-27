@@ -6,6 +6,11 @@ All notable changes to rabbit are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Reject expense saves if the selected category was deleted during submission.
+  On startup, restore expenses with missing categories to the default category.
+
 ## [0.2.0] - 2026-12-19
 
 ### Added

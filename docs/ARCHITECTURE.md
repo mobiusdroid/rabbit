@@ -53,6 +53,7 @@ flowchart TD
     addCategoryHandler & editCategoryHandler --> newCategoryForm["newCategoryForm()"]
     addCategoryHandler & editCategoryHandler --> isUniqueViolation["isUniqueViolation()"]
     addExpenseItemHandler & editExpenseItemHandler --> newExpenseForm["newExpenseForm()"]
+    addExpenseItemHandler & editExpenseItemHandler --> isForeignKeyViolation["isForeignKeyViolation()"]
     editExpenseItemHandler --> loadExpenseForm["loadExpenseForm()"]
     newCategoryForm & newExpenseForm --> validateText["validateText()"]
     newExpenseForm --> validateTimestamp["validateTimestamp()"]
@@ -142,6 +143,11 @@ none can be saved where the page cannot show it.
 can be renamed, because the slug identifies it, but not deleted. Deleting any other
 category first moves its expenses from every month to the default one, in the same
 transaction, so no expense is lost and the monthly totals and balances do not change.
+
+Every SQLite connection enforces foreign keys. If a category disappears between form
+validation and saving, the write rolls back and the form asks for another category.
+On startup, `openDB()` assigns expenses with missing or null category IDs to the
+default category, including when it has been renamed.
 
 ## Monthly budget
 

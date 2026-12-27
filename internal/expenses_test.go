@@ -217,3 +217,40 @@ func TestEditExpenseItem(t *testing.T) {
 		})
 	}
 }
+
+// TestCategoryDisappearsDuringSave checks that a stale category rejects both adds and edits without changing balances.
+func TestCategoryDisappearsDuringSave(t *testing.T) {
+	for _, operation := range []string{"INSERT", "UPDATE"} {
+		t.Run(operation, func(t *testing.T) {
+			setupDB(t)
+			values := url.Values{
+				"name": {"Lunch"}, "timestamp": {currentMonth() + "-01T12:00"}, "amount": {"5"}, "category_id": {"1"},
+			}
+			if w := post(addExpenseItemHandler, values); w.Code != http.StatusSeeOther {
+				t.Fatal(w.Code)
+			}
+			handler := addExpenseItemHandler
+			if operation == "UPDATE" {
+				handler = editExpenseItemHandler
+				values.Set("id", "1")
+			}
+			// A trigger makes the category disappear after validation without relying on goroutine timing.
+			if _, err := db.Exec(`CREATE TRIGGER remove_category BEFORE ` + operation + ` ON expense_items
+				BEGIN DELETE FROM categories WHERE id = NEW.category_id; END`); err != nil {
+				t.Fatal(err)
+			}
+			values.Set("category_id", "2")
+			values.Set("amount", "20")
+			w := post(handler, values)
+			if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "Choose an existing category.") ||
+				!strings.Contains(w.Body.String(), `value="20"`) {
+				t.Errorf("expected category error and submitted amount, got status %d", w.Code)
+			}
+			form, err := loadExpenseForm(1)
+			if err != nil || form.Amount != "5.00" || form.CategoryID != 1 || countRows(t, "expense_items") != 1 {
+				t.Errorf("expenses changed after rejected save: %+v, %v", form, err)
+			}
+			checkBalance(t, operation, currentMonth(), 0, 5)
+		})
+	}
+}

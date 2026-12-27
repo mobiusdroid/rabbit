@@ -194,3 +194,64 @@ func TestLocateChosenDB(t *testing.T) {
 		t.Errorf("default directory exists or cannot be checked: %v", err)
 	}
 }
+
+// TestForeignKeysOnEveryConnection checks that newly opened pool connections also reject orphaned expenses.
+func TestForeignKeysOnEveryConnection(t *testing.T) {
+	setupDB(t)
+	ctx := t.Context()
+	for i := range 2 {
+		conn, err := db.Conn(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Hold both connections so the pool cannot reuse the first one.
+		t.Cleanup(func() {
+			if err := conn.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		_, err = conn.ExecContext(ctx, `INSERT INTO expense_items (name, timestamp, amount, category_id)
+			VALUES ('Lunch', '2026-01-01T12:00', 20, 999)`)
+		if !isForeignKeyViolation(err) {
+			t.Errorf("connection %d expected a foreign key violation, got %v", i, err)
+		}
+	}
+}
+
+// TestRepairOrphanedExpenses checks that reopening restores missing and null categories without changing valid expenses.
+func TestRepairOrphanedExpenses(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.db")
+	old, err := openDB(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = old.Exec(`
+		PRAGMA foreign_keys = OFF;
+		UPDATE categories SET name = 'Other';
+		INSERT INTO categories (name) VALUES ('Food');
+		INSERT INTO expense_items (name, timestamp, amount, category_id) VALUES
+			('Lunch', '2026-01-01T12:00', 20, 999),
+			('Bus', '2026-01-01T13:00', 5, NULL),
+			('Dinner', '2026-01-01T18:00', 10, 2);`)
+	old.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for range 2 {
+		conn, err := openDB(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var recovered, valid, deficit int
+		err = conn.QueryRow(`SELECT SUM(CASE WHEN c.slug = ? THEN e.amount ELSE 0 END),
+			SUM(CASE WHEN c.name = 'Food' THEN e.amount ELSE 0 END),
+			(SELECT deficit FROM monthly_budget WHERE month = '2026-01')
+			FROM expense_items e JOIN categories c ON e.category_id = c.id`, defaultCategorySlug).
+			Scan(&recovered, &valid, &deficit)
+		conn.Close()
+		if err != nil || recovered != 25 || valid != 10 || deficit != 35 {
+			t.Fatalf("got default %d, Food %d, deficit %d, %v", recovered, valid, deficit, err)
+		}
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"log"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -98,11 +99,12 @@ func locateDB(path string) (string, error) {
 	return path, nil
 }
 
-// openDB opens the SQLite database at path, creating the file and any missing
-// tables, columns or default category, and returns the connection. The error is non-nil if any
-// of this fails.
+// openDB returns a database pool for path after creating missing schema and
+// restoring expenses with no valid category. It returns an error on failure.
 func openDB(path string) (*sql.DB, error) {
-	conn, err := sql.Open("sqlite", path)
+	// SQLite enforces foreign keys per connection, so a single PRAGMA on the pool is insufficient.
+	file := url.URL{Path: filepath.ToSlash(path)}
+	conn, err := sql.Open("sqlite", "file:"+file.EscapedPath()+"?_foreign_keys=on")
 	if err != nil {
 		return nil, err
 	}
@@ -138,6 +140,13 @@ func openDB(path string) (*sql.DB, error) {
 		return nil, err
 	}
 	if err := ensureDefaultCategory(conn); err != nil {
+		conn.Close()
+		return nil, err
+	}
+	// Older versions could save an expense after its category had been deleted.
+	if _, err := conn.Exec(`UPDATE expense_items
+		SET category_id = (SELECT id FROM categories WHERE slug = ?)
+		WHERE NOT EXISTS (SELECT 1 FROM categories WHERE id = expense_items.category_id)`, defaultCategorySlug); err != nil {
 		conn.Close()
 		return nil, err
 	}
@@ -208,4 +217,10 @@ func execAndUpdateBalances(query string, args ...any) error {
 func isUniqueViolation(err error) bool {
 	var sqliteErr *sqlite.Error
 	return errors.As(err, &sqliteErr) && sqliteErr.Code() == sqlite3.SQLITE_CONSTRAINT_UNIQUE
+}
+
+// isForeignKeyViolation reports whether err is a SQLite foreign key constraint failure.
+func isForeignKeyViolation(err error) bool {
+	var sqliteErr *sqlite.Error
+	return errors.As(err, &sqliteErr) && sqliteErr.Code() == sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY
 }
