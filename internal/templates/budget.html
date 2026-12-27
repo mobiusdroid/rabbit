@@ -17,8 +17,8 @@
 <section id="month-total">
     <h2>Total Expenses for {{.Month.Format "January 2006"}}</h2>
     <p>
-        <strong>${{printf "%.2f" .MonthTotal}}</strong>{{if .Budget.Valid}} of ${{printf "%.2f" .Budget.Float64}} budget<br>
-        {{if lt .Remaining 0.0}}<strong>${{printf "%.2f" (abs .Remaining)}} over budget</strong>{{else}}${{printf "%.2f" .Remaining}} remaining{{end}}{{end}}
+        <strong>${{money .MonthTotal}}</strong>{{if .Budget.Valid}} of ${{money .Budget.V}} budget<br>
+        {{if lt .Remaining 0}}<strong>${{money .Remaining}} over budget</strong>{{else}}${{money .Remaining}} remaining{{end}}{{end}}
     </p>
 </section>
 {{end}}

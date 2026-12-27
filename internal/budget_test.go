@@ -17,12 +17,12 @@ func TestSetBudget(t *testing.T) {
 		}
 	}
 	var month string
-	var amount float64
-	if err := app.db.QueryRow("SELECT month, amount FROM monthly_budget").Scan(&month, &amount); err != nil {
+	var amount Money
+	if err := app.db.QueryRow("SELECT month, amount_cents FROM monthly_budget").Scan(&month, &amount); err != nil {
 		t.Fatal(err)
 	}
-	if want := time.Now().Format("2006-01"); month != want || amount != 250.50 {
-		t.Errorf("got %s %.2f, want %s 250.50", month, amount, want)
+	if want := time.Now().Format("2006-01"); month != want || amount != 25050 {
+		t.Errorf("got %s %d cents, want %s 25050", month, amount, want)
 	}
 	if n := app.countRows(t, "monthly_budget"); n != 1 {
 		t.Errorf("got %d budgets, want 1", n)
@@ -71,7 +71,7 @@ func TestBudgetSummary(t *testing.T) {
 // TestOtherMonthsBudgetIsIgnored checks a budget applies only to its own month.
 func TestOtherMonthsBudgetIsIgnored(t *testing.T) {
 	app := newTestApp(t)
-	if _, err := app.db.Exec("INSERT INTO monthly_budget (month, amount) VALUES ('2000-01', 777)"); err != nil {
+	if _, err := app.db.Exec("INSERT INTO monthly_budget (month, amount_cents) VALUES ('2000-01', 77700)"); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(app.getHome(), "777") {
@@ -93,10 +93,10 @@ func TestBudgetForUnknownMonthIsRefused(t *testing.T) {
 }
 
 // checkBalance reports an error unless month has the given surplus and deficit.
-func (app *App) checkBalance(t *testing.T, step, month string, wantSurplus, wantDeficit float64) {
+func (app *App) checkBalance(t *testing.T, step, month string, wantSurplus, wantDeficit Money) {
 	t.Helper()
-	var surplus, deficit float64
-	err := app.db.QueryRow("SELECT surplus, deficit FROM monthly_budget WHERE month = ?", month).Scan(&surplus, &deficit)
+	var surplus, deficit Money
+	err := app.db.QueryRow("SELECT surplus_cents, deficit_cents FROM monthly_budget WHERE month = ?", month).Scan(&surplus, &deficit)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,24 +120,24 @@ func TestBalanceIsSaved(t *testing.T) {
 
 	post(app.addExpenseItemHandler, expense("", month, "0.1"))
 	post(app.setBudgetHandler, url.Values{"month": {currentMonth()}, "amount": {"0.3"}})
-	app.checkBalance(t, "set budget", month, 0.2, 0)
-	app.checkBalance(t, "set budget", earlierMonth(), 50, 0)
+	app.checkBalance(t, "set budget", month, 20, 0)
+	app.checkBalance(t, "set budget", earlierMonth(), 5000, 0)
 
 	post(app.addExpenseItemHandler, expense("", month, "0.2"))
 	app.checkBalance(t, "spend exactly", month, 0, 0)
 
 	post(app.addExpenseItemHandler, expense("", month, "20"))
-	app.checkBalance(t, "overspend", month, 0, 20)
+	app.checkBalance(t, "overspend", month, 0, 2000)
 
 	post(app.editExpenseItemHandler, expense("3", earlierMonth(), "60"))
 	app.checkBalance(t, "move to another month", month, 0, 0)
-	app.checkBalance(t, "move to another month", earlierMonth(), 0, 10)
+	app.checkBalance(t, "move to another month", earlierMonth(), 0, 1000)
 
 	post(app.deleteExpenseItemHandler, url.Values{"id": {"3"}})
-	app.checkBalance(t, "delete", earlierMonth(), 50, 0)
+	app.checkBalance(t, "delete", earlierMonth(), 5000, 0)
 
 	post(app.setBudgetHandler, url.Values{"month": {currentMonth()}, "amount": {"0.1"}})
-	app.checkBalance(t, "lower budget", month, 0, 0.2)
+	app.checkBalance(t, "lower budget", month, 0, 20)
 }
 
 // TestExpenseWithoutBudget checks spending is recorded before a budget is set.
@@ -152,16 +152,16 @@ func TestExpenseWithoutBudget(t *testing.T) {
 
 	post(app.addExpenseItemHandler, expense(month))
 	app.checkBalance(t, "add", month, 0, 0)
-	var spent float64
-	if err := app.db.QueryRow("SELECT spent FROM monthly_budget WHERE month = ? AND NOT has_budget", month).Scan(&spent); err != nil || spent != 20 {
-		t.Errorf("got spending %v, %v, want 20", spent, err)
+	var spent Money
+	if err := app.db.QueryRow("SELECT spent_cents FROM monthly_budget WHERE month = ? AND NOT has_budget", month).Scan(&spent); err != nil || spent != 2000 {
+		t.Errorf("got spending %v, %v, want 2000 cents", spent, err)
 	}
 
 	post(app.setBudgetHandler, url.Values{"month": {currentMonth()}, "amount": {"100"}})
-	app.checkBalance(t, "set budget", month, 80, 0)
+	app.checkBalance(t, "set budget", month, 8000, 0)
 
 	post(app.editExpenseItemHandler, expense(earlierMonth()))
-	app.checkBalance(t, "move to another month", month, 100, 0)
+	app.checkBalance(t, "move to another month", month, 10000, 0)
 	app.checkBalance(t, "move to another month", earlierMonth(), 0, 0)
 	if n := app.countRows(t, "monthly_budget"); n != 2 {
 		t.Errorf("got %d budgets, want 2", n)
@@ -176,8 +176,8 @@ func TestMissingBudgetMonth(t *testing.T) {
 		if w := post(app.setBudgetHandler, values); w.Code != http.StatusBadRequest {
 			t.Errorf("got status %d, want 400", w.Code)
 		}
-		if b, err := app.loadBudget(currentMonth()); err != nil || !b.Valid || b.Float64 != 75 {
-			t.Fatalf("got budget %v, %v, want 75", b, err)
+		if b, err := app.loadBudget(currentMonth()); err != nil || !b.Valid || b.V != 7500 {
+			t.Fatalf("got budget %v, %v, want 7500 cents", b, err)
 		}
 	}
 }
@@ -200,7 +200,7 @@ func TestZeroBudget(t *testing.T) {
 	if w := post(app.setBudgetHandler, url.Values{"month": {month}, "amount": {"0"}}); w.Code != http.StatusSeeOther {
 		t.Fatal(w.Code)
 	}
-	app.checkBalance(t, "zero", month, 0, 20)
+	app.checkBalance(t, "zero", month, 0, 2000)
 	home := app.getHome()
 	for _, want := range []string{"of $0.00 budget", "$20.00 over budget", `<path class="over"`, "<td>$0.00</td>", "Deficit</span> <span>$20.00</span>"} {
 		if !strings.Contains(home, want) {
@@ -227,9 +227,9 @@ func TestBalanceUpdateScope(t *testing.T) {
 	current, earlier := currentMonth(), earlierMonth()
 	// Observing writes catches a full rebuild even if every unrelated value stays correct.
 	if _, err := app.db.Exec(`
-		INSERT INTO monthly_budget (month, amount) VALUES ('2000-01', 100), (?, 50);
+		INSERT INTO monthly_budget (month, amount_cents) VALUES ('2000-01', 10000), (?, 5000);
 		CREATE TABLE balance_updates (month TEXT);
-		CREATE TRIGGER log_balance AFTER UPDATE OF spent ON monthly_budget
+		CREATE TRIGGER log_balance AFTER UPDATE OF spent_cents ON monthly_budget
 		BEGIN INSERT INTO balance_updates VALUES (NEW.month); END`, current); err != nil {
 		t.Fatal(err)
 	}
@@ -263,8 +263,8 @@ func TestBalanceUpdateScope(t *testing.T) {
 			t.Errorf("%s: recalculated %q, want %q", tc.step, got, tc.want)
 		}
 	}
-	app.checkBalance(t, "original month", current, 50, 0)
-	app.checkBalance(t, "destination", earlier, 30, 0)
+	app.checkBalance(t, "original month", current, 5000, 0)
+	app.checkBalance(t, "destination", earlier, 3000, 0)
 }
 
 // TestBalanceMoveRollback checks a failed recalculation rolls back the expense and both months.
@@ -275,8 +275,8 @@ func TestBalanceMoveRollback(t *testing.T) {
 	if w := post(app.addExpenseItemHandler, values); w.Code != http.StatusSeeOther {
 		t.Fatal(w.Code)
 	}
-	if _, err := app.db.Exec(`CREATE TRIGGER fail_balance BEFORE UPDATE OF spent ON monthly_budget
-		WHEN NEW.spent = 20 BEGIN SELECT RAISE(ABORT, 'failed balance'); END`); err != nil {
+	if _, err := app.db.Exec(`CREATE TRIGGER fail_balance BEFORE UPDATE OF spent_cents ON monthly_budget
+		WHEN NEW.spent_cents = 2000 BEGIN SELECT RAISE(ABORT, 'failed balance'); END`); err != nil {
 		t.Fatal(err)
 	}
 	values.Set("timestamp", earlier+"-01T00:00")
@@ -293,7 +293,7 @@ func TestBalanceMoveRollback(t *testing.T) {
 	if err != nil || form.Timestamp != current+"-01T00:00" || form.Amount != "10.00" {
 		t.Fatalf("got expense %+v, %v", form, err)
 	}
-	if app.countRows(t, "monthly_budget") != 1 || app.countRows(t, "monthly_budget WHERE spent = 10") != 1 {
+	if app.countRows(t, "monthly_budget") != 1 || app.countRows(t, "monthly_budget WHERE spent_cents = 1000") != 1 {
 		t.Error("failed move changed monthly spending or left a new history row")
 	}
 }

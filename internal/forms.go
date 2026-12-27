@@ -4,8 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"regexp"
-	"strconv"
 	"time"
 	"unicode/utf8"
 )
@@ -13,13 +11,8 @@ import (
 const (
 	maxNameLength        = 100
 	maxDescriptionLength = 500
-	// Matches the DECIMAL(10, 2) column, whose precision SQLite does not enforce.
-	maxAmount    = 99999999.99
-	maxFormBytes = 64 << 10
+	maxFormBytes         = 64 << 10
 )
-
-// strconv.ParseFloat alone would also accept NaN, Inf, hex and exponents.
-var amountPattern = regexp.MustCompile(`^(\d+(\.\d{1,2})?|\.\d{1,2})$`)
 
 // FormErrors maps a form field name to the message shown beside that field.
 type FormErrors map[string]string
@@ -72,21 +65,6 @@ func validateTimestamp(value string) string {
 	}
 	if earliest, latest := dateRange(time.Now()); t.Before(earliest) || t.After(latest) {
 		return fmt.Sprintf("Enter a date from %s to %s.", earliest.Format("January 2006"), latest.Format("January 2006"))
-	}
-	return ""
-}
-
-// validateAmount returns an error message if value is not a non-negative amount
-// of at most maxAmount with up to two decimals, or "" if it is valid.
-func validateAmount(value string) string {
-	if value == "" {
-		return "This field is required."
-	}
-	if !amountPattern.MatchString(value) {
-		return "Enter an amount of 0 or more with up to two decimals, such as 12.50."
-	}
-	if amount, err := strconv.ParseFloat(value, 64); err != nil || amount > maxAmount {
-		return fmt.Sprintf("Enter an amount no greater than %.2f.", maxAmount)
 	}
 	return ""
 }

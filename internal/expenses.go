@@ -3,7 +3,6 @@ package internal
 import (
 	"database/sql"
 	"errors"
-	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -16,7 +15,7 @@ type ExpenseItem struct {
 	Name        string
 	Description string
 	Timestamp   string
-	Amount      float64
+	Amount      Money
 	CategoryID  int
 }
 
@@ -34,9 +33,9 @@ type ExpenseForm struct {
 }
 
 // newExpenseForm reads an expense item from the parsed form of r and returns
-// it with any validation errors. The error is non-nil only if the category
+// it with the amount in cents and any validation errors. The error is non-nil only if the category
 // lookup fails.
-func (app *App) newExpenseForm(r *http.Request) (ExpenseForm, error) {
+func (app *App) newExpenseForm(r *http.Request) (ExpenseForm, Money, error) {
 	form := ExpenseForm{
 		Name:        strings.TrimSpace(r.PostFormValue("name")),
 		Description: strings.TrimSpace(r.PostFormValue("description")),
@@ -49,34 +48,35 @@ func (app *App) newExpenseForm(r *http.Request) (ExpenseForm, error) {
 	if msg := validateTimestamp(form.Timestamp); msg != "" {
 		form.Errors["timestamp"] = msg
 	}
-	if msg := validateAmount(form.Amount); msg != "" {
+	amount, msg := parseAmount(form.Amount)
+	if msg != "" {
 		form.Errors["amount"] = msg
 	}
 
 	id, err := strconv.Atoi(r.PostFormValue("category_id"))
 	if err != nil {
 		form.Errors["category_id"] = "Choose a category."
-		return form, nil
+		return form, amount, nil
 	}
 	form.CategoryID = id
 
 	// Report a missing category alongside any other field errors before attempting a write.
 	var exists bool
 	if err := app.db.QueryRow("SELECT EXISTS(SELECT 1 FROM categories WHERE id = ?)", id).Scan(&exists); err != nil {
-		return form, err
+		return form, 0, err
 	}
 	if !exists {
 		form.Errors["category_id"] = "Choose an existing category."
 	}
-	return form, nil
+	return form, amount, nil
 }
 
 // loadExpenseForm returns a form filled in with the saved expense item id. The
 // error is sql.ErrNoRows if there is no such item, or any other query failure.
 func (app *App) loadExpenseForm(id int) (ExpenseForm, error) {
 	form := ExpenseForm{ID: id}
-	var amount float64
-	err := app.db.QueryRow(`SELECT name, COALESCE(description, ''), timestamp, amount, COALESCE(category_id, 0)
+	var amount Money
+	err := app.db.QueryRow(`SELECT name, COALESCE(description, ''), timestamp, amount_cents, COALESCE(category_id, 0)
 		FROM expense_items WHERE id = ?`, id).
 		Scan(&form.Name, &form.Description, &form.Timestamp, &amount, &form.CategoryID)
 	if err != nil {
@@ -87,7 +87,7 @@ func (app *App) loadExpenseForm(id int) (ExpenseForm, error) {
 	if t, err := time.Parse(time.RFC3339, form.Timestamp); err == nil {
 		form.Timestamp = t.Format("2006-01-02T15:04")
 	}
-	form.Amount = fmt.Sprintf("%.2f", amount)
+	form.Amount = formatAmount(amount)
 	return form, nil
 }
 
@@ -104,15 +104,15 @@ func (app *App) addExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	month, _ := selectMonth(r.FormValue("month"))
 
-	form, err := app.newExpenseForm(r)
+	form, amount, err := app.newExpenseForm(r)
 	if err != nil {
 		serverError(w, "validate new expense", err)
 		return
 	}
 	if len(form.Errors) == 0 {
 		err = app.execAndUpdateBalances(nil, form.Timestamp[:len("2006-01")],
-			"INSERT INTO expense_items (name, description, timestamp, amount, category_id) VALUES (?, ?, ?, ?, ?)",
-			form.Name, form.Description, form.Timestamp, form.Amount, form.CategoryID)
+			"INSERT INTO expense_items (name, description, timestamp, amount_cents, category_id) VALUES (?, ?, ?, ?, ?)",
+			form.Name, form.Description, form.Timestamp, amount, form.CategoryID)
 		if isForeignKeyViolation(err) {
 			form.Errors["category_id"] = "Choose an existing category."
 		} else if err != nil {
@@ -156,7 +156,7 @@ func (app *App) editExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	form, err := app.newExpenseForm(r)
+	form, amount, err := app.newExpenseForm(r)
 	if err != nil {
 		serverError(w, "validate edited expense", err)
 		return
@@ -164,8 +164,8 @@ func (app *App) editExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
 	form.ID = id
 	if len(form.Errors) == 0 {
 		err = app.execAndUpdateBalances(&id, form.Timestamp[:len("2006-01")],
-			"UPDATE expense_items SET name = ?, description = ?, timestamp = ?, amount = ?, category_id = ? WHERE id = ?",
-			form.Name, form.Description, form.Timestamp, form.Amount, form.CategoryID, id)
+			"UPDATE expense_items SET name = ?, description = ?, timestamp = ?, amount_cents = ?, category_id = ? WHERE id = ?",
+			form.Name, form.Description, form.Timestamp, amount, form.CategoryID, id)
 		if errors.Is(err, sql.ErrNoRows) {
 			http.Error(w, "Expense item not found", http.StatusNotFound)
 			return

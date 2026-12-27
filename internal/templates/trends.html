@@ -34,7 +34,7 @@
                         <div>Nothing recorded</div>
                         {{else}}
                         {{range $.Categories}}
-                        <div><span><i class="series-key series-{{.Color}}"></i>{{.Name}}</span> <span>${{printf "%.2f" (index .Spent $i)}}</span></div>
+                        <div><span><i class="series-key series-{{.Color}}"></i>{{.Name}}</span> <span>${{money (index .Spent $i)}}</span></div>
                         {{end}}
                         {{end}}
                     </div>

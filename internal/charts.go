@@ -25,10 +25,10 @@ type HistoryMonth struct {
 	MonthSlot
 	Recorded    bool
 	HasBudget   bool
-	Budget      float64
-	Spent       float64
-	Surplus     float64
-	Deficit     float64
+	Budget      Money
+	Spent       Money
+	Surplus     Money
+	Deficit     Money
 	BudgetY     float64
 	SpentPath   string
 	SurplusPath string
@@ -58,8 +58,8 @@ type TrendSegment struct {
 // place the dot at its latest month.
 type CategoryTrend struct {
 	Name     string
-	Spent    []float64
-	Total    float64
+	Spent    []Money
+	Total    Money
 	Color    int
 	Segments []TrendSegment
 	EndX     float64
@@ -85,7 +85,7 @@ func (app *App) loadHistory(slots []MonthSlot) ([]HistoryMonth, error) {
 		indexByMonth[months[i].Start.Format("2006-01")] = i
 	}
 
-	rows, err := app.db.Query("SELECT month, has_budget, amount, spent, surplus, deficit FROM monthly_budget WHERE month BETWEEN ? AND ?",
+	rows, err := app.db.Query("SELECT month, has_budget, amount_cents, spent_cents, surplus_cents, deficit_cents FROM monthly_budget WHERE month BETWEEN ? AND ?",
 		months[0].Start.Format("2006-01"), months[len(months)-1].Start.Format("2006-01"))
 	if err != nil {
 		return nil, err
@@ -111,11 +111,11 @@ func (app *App) loadHistory(slots []MonthSlot) ([]HistoryMonth, error) {
 // gridline positioned on a scale that fits the largest budget or total.
 func newHistoryChart(months []HistoryMonth) HistoryChart {
 	chart := HistoryChart{Months: months}
-	var largest float64
+	var largest Money
 	for _, m := range months {
 		if m.HasBudget {
 			// Even a zero budget with no spending needs a visible baseline and table row.
-			largest = max(largest, 1)
+			largest = max(largest, 100)
 		}
 		largest = max(largest, m.Budget, m.Spent)
 	}
@@ -156,7 +156,7 @@ func (app *App) loadCategoryTrends(slots []MonthSlot) ([]CategoryTrend, int, err
 		indexByMonth[slot.Start.Format("2006-01")] = i
 	}
 
-	rows, err := app.db.Query(`SELECT c.id, c.name, COALESCE(substr(e.timestamp, 1, 7), '') AS month, COALESCE(SUM(e.amount), 0)
+	rows, err := app.db.Query(`SELECT c.id, c.name, COALESCE(substr(e.timestamp, 1, 7), '') AS month, COALESCE(SUM(e.amount_cents), 0)
 		FROM categories c
 		LEFT JOIN expense_items e ON e.category_id = c.id AND substr(e.timestamp, 1, 7) <= ?
 		GROUP BY c.id, month
@@ -171,12 +171,12 @@ func (app *App) loadCategoryTrends(slots []MonthSlot) ([]CategoryTrend, int, err
 	for rows.Next() {
 		var id int
 		var name, month string
-		var spent float64
+		var spent Money
 		if err := rows.Scan(&id, &name, &month, &spent); err != nil {
 			return nil, 0, err
 		}
 		if len(trends) == 0 || id != lastID {
-			trends = append(trends, CategoryTrend{Name: name, Spent: make([]float64, len(slots))})
+			trends = append(trends, CategoryTrend{Name: name, Spent: make([]Money, len(slots))})
 			lastID = id
 		}
 		if month == "" {
@@ -190,7 +190,7 @@ func (app *App) loadCategoryTrends(slots []MonthSlot) ([]CategoryTrend, int, err
 		}
 		first = min(first, i)
 		trend := &trends[len(trends)-1]
-		trend.Spent[i] = math.Round(spent*100) / 100
+		trend.Spent[i] = spent
 		trend.Total += trend.Spent[i]
 	}
 	return trends, first, rows.Err()
@@ -208,9 +208,8 @@ func limitTrends(trends []CategoryTrend) []CategoryTrend {
 
 	var grouped []int
 	if len(active) > maxTrendLines {
-		// Compare whole cents so rounding drift cannot break ties in favor of a newer category.
 		slices.SortStableFunc(active, func(a, b int) int {
-			return cmp.Compare(math.Round(trends[b].Total*100), math.Round(trends[a].Total*100))
+			return cmp.Compare(trends[b].Total, trends[a].Total)
 		})
 		active, grouped = active[:maxTrendLines-1], active[maxTrendLines-1:]
 		slices.Sort(active)
@@ -227,11 +226,11 @@ func limitTrends(trends []CategoryTrend) []CategoryTrend {
 		shown = append(shown, trend)
 	}
 	if len(grouped) > 0 {
-		others := CategoryTrend{Name: "All other categories", Color: maxTrendLines, Spent: make([]float64, len(trends[0].Spent))}
+		others := CategoryTrend{Name: "All other categories", Color: maxTrendLines, Spent: make([]Money, len(trends[0].Spent))}
 		for _, i := range grouped {
 			others.Total += trends[i].Total
 			for month, spent := range trends[i].Spent {
-				others.Spent[month] = math.Round((others.Spent[month]+spent)*100) / 100
+				others.Spent[month] += spent
 			}
 		}
 		shown = append(shown, others)
@@ -243,7 +242,7 @@ func limitTrends(trends []CategoryTrend) []CategoryTrend {
 // starting at the month with index first.
 func newTrendChart(slots []MonthSlot, trends []CategoryTrend, first int) TrendChart {
 	chart := TrendChart{Months: slots, First: first, Categories: trends}
-	var largest float64
+	var largest Money
 	for _, trend := range trends {
 		largest = max(largest, slices.Max(trend.Spent))
 	}
@@ -267,17 +266,18 @@ func newTrendChart(slots []MonthSlot, trends []CategoryTrend, first int) TrendCh
 	return chart
 }
 
-// newScale returns the gridlines of a chart whose highest amount is largest, which
-// must be above 0, and a function converting an amount to its Y position.
-func newScale(largest float64) ([]ChartTick, func(float64) float64) {
-	step := tickStep(largest)
-	tickCount := math.Ceil(largest / step)
-	y := func(amount float64) float64 {
-		return chartBottom - amount/(step*tickCount)*(chartBottom-chartTop)
+// newScale returns dollar gridlines and a function mapping cents to pixel heights
+// for a chart with a positive maximum of largest cents.
+func newScale(largest Money) ([]ChartTick, func(Money) float64) {
+	dollars := float64(largest) / 100
+	step := tickStep(dollars)
+	tickCount := math.Ceil(dollars / step)
+	y := func(amount Money) float64 {
+		return chartBottom - float64(amount)/(100*step*tickCount)*(chartBottom-chartTop)
 	}
 	var ticks []ChartTick
 	for i := 0.0; i <= tickCount; i++ {
-		ticks = append(ticks, ChartTick{Y: y(i * step), Label: axisLabel(i * step)})
+		ticks = append(ticks, ChartTick{Y: chartBottom - i/tickCount*(chartBottom-chartTop), Label: axisLabel(i * step)})
 	}
 	return ticks, y
 }

@@ -20,8 +20,10 @@ flowchart TD
     Run --> locateDB["locateDB()"]
     locateDB --> defaultDBPath["defaultDBPath()"]
     Run --> openDB["openDB()"]
-    openDB --> addBalanceColumns["addBalanceColumns()"]
-    openDB --> ensureDefaultCategory["ensureDefaultCategory()"]
+    openDB --> initializeDB["initializeDB()"]
+    initializeDB --> migrateMoney["migrateMoney()"]
+    migrateMoney --> tableColumns["tableColumns()"]
+    initializeDB --> ensureDefaultCategory["ensureDefaultCategory()"]
     Run -- "creates App with the open database pool" --> newHandler["App.newHandler()"]
     newHandler --> addSecurityHeaders["addSecurityHeaders()"]
     newHandler --> allowLocalhostOnly["allowLocalhostOnly()"]
@@ -61,7 +63,8 @@ flowchart TD
     editExpenseItemHandler --> loadExpenseForm["App.loadExpenseForm()"]
     newCategoryForm & newExpenseForm --> validateText["validateText()"]
     newExpenseForm --> validateTimestamp["validateTimestamp()"]
-    newExpenseForm & setBudgetHandler --> validateAmount["validateAmount()"]
+    newExpenseForm & setBudgetHandler --> parseAmount["parseAmount()"]
+    parseAmount & renderHome & loadExpenseForm --> formatAmount["formatAmount()"]
 
     homeHandler --> renderHome["App.renderHome()"]
     editExpenseItemHandler -- "row as form" --> renderHome
@@ -97,15 +100,16 @@ flowchart TD
     categoryForms & expenseForms & budgetForms & expenseList -- "month-field" --> monthForms
     index --> history["templates/history.html"]
     index --> trends["templates/trends.html"]
+    budgetForms & expenseList & history & trends --> formatAmount
     history & trends --> chartComponents["templates/chart-components.html"]
 
-    openDB & loadCategoriesWithItems & loadCategoryTrends --> categories[("table categories")]
-    openDB & loadCategoriesWithItems & loadCategoryTrends --> expenseItems[("table expense_items")]
+    initializeDB & loadCategoriesWithItems & loadCategoryTrends --> categories[("table categories")]
+    initializeDB & loadCategoriesWithItems & loadCategoryTrends --> expenseItems[("table expense_items")]
     addCategoryHandler & editCategoryHandler & loadCategoryForm & deleteCategory & ensureDefaultCategory & newExpenseForm --> categories
     deleteCategory -- "moves to default category" --> expenseItems
     addExpenseItemHandler & editExpenseItemHandler & deleteExpenseItemHandler & setBudgetHandler --> execAndUpdateBalances["App.execAndUpdateBalances()"]
-    loadExpenseForm & execAndUpdateBalances & addBalanceColumns --> expenseItems
-    openDB & loadBudget & loadHistory & execAndUpdateBalances & addBalanceColumns --> monthlyBudget[("table monthly_budget")]
+    loadExpenseForm & execAndUpdateBalances & migrateMoney --> expenseItems
+    initializeDB & loadBudget & loadHistory & execAndUpdateBalances & migrateMoney --> monthlyBudget[("table monthly_budget")]
 
 ```
 
@@ -173,6 +177,21 @@ validation and saving, the write rolls back and the form asks for another catego
 On startup, `openDB()` assigns expenses with missing or null category IDs to the
 default category, including when it has been renamed.
 
+## Money and database upgrades
+
+Forms accept dollar amounts from 0 to 99,999,999.99 with up to two decimal places.
+`parseAmount()` converts the digits directly to `Money`, a signed 64-bit count of
+cents. SQLite stores individual amounts in `amount_cents` and sums integers.
+Totals can exceed the individual entry limit. `formatAmount()` prints the magnitude
+with two decimal places. Charts convert to floating point for scaling and drawing.
+
+On startup, `initializeDB()` upgrades the schema and rebuilds balances in one
+transaction. `migrateMoney()` converts each legacy `amount` column once, checking
+that values round-trip through cents before removing the old column. An invalid
+value stops startup with the table and row ID and rolls back the upgrade. The
+timestamp index is rebuilt over the new units. Older binaries expect the original
+column names, so keep a backup made with the app stopped if you may downgrade.
+
 ## Monthly budget
 
 `monthly_budget` holds one overall budget per month, keyed by `month` as `YYYY-MM` text in
@@ -181,20 +200,20 @@ month's earlier amount. A new month has no row until a budget is saved or an exp
 is dated in it. The `has_budget` flag distinguishes a saved $0 budget from a month
 with spending and no budget. Saving any amount, including zero, sets the flag.
 
-Each row records total spending in `spent`. Without a budget, both `surplus` and
-`deficit` stay zero. With a budget, they record the amount left or overspent.
+Each row records total spending in `spent_cents`. Without a budget, both `surplus_cents` and
+`deficit_cents` stay zero. With a budget, they record the amount left or overspent.
 An explicit $0 budget makes all spending a deficit. Every change to a budget or
 expense updates these totals in the same transaction, using the expense date.
 
 For edits and deletes, `execAndUpdateBalances()` reads the original month inside
 the transaction. An edit that moves an expense updates both months. Other saves
-recalculate just one month. The index on `expense_items(timestamp, amount)` lets
+recalculate just one month. The index on `expense_items(timestamp, amount_cents)` lets
 SQLite sum spending between the first of that month and the first of the next.
 Startup still rebuilds all months to repair any missing or stale history.
 
-On upgrade, `addBalanceColumns()` rebuilds spending from expenses and treats legacy
-zero amounts as unset. Older databases stored the same value for automatic rows
-and intentional zero budgets. Save $0 again to mark a month as explicitly budgeted.
+The upgrade preserves explicit zero budgets when `has_budget` exists. Versions
+without the flag used zero for both automatic rows and intentional zero budgets.
+Those zeros become unset. Save $0 again to mark such a month as explicitly budgeted.
 
 ## Spending charts
 
@@ -236,6 +255,6 @@ and messages, including field errors on rejected forms.
 The app takes no file uploads. `refuseUploads()` answers any request whose body is not a
 plain form with status 415, without reading the body.
 
-The HTML attributes give quick feedback, but the server rules in `forms.go` are the
+The HTML attributes give quick feedback, but the server rules in `forms.go` and `money.go` are the
 ones that count. Invalid input is never saved: the page is returned with status 422,
 a message beside each bad field, and the submitted values still filled in.

@@ -20,14 +20,14 @@ const dbFileName = "expenses.db"
 const defaultCategorySlug = "uncategorized"
 
 // Callers supply the affected months so startup repairs and individual saves
-// use the same rounding rules. Date ranges let SQLite use the timestamp index.
+// use the same balance calculation. Date ranges let SQLite use the timestamp index.
 const updateBalancesSQL = `
 	UPDATE monthly_budget
-	SET spent = balances.total,
-		surplus = CASE WHEN has_budget THEN MAX(ROUND(amount - balances.total, 2), 0) ELSE 0 END,
-		deficit = CASE WHEN has_budget THEN MAX(ROUND(balances.total - amount, 2), 0) ELSE 0 END
+	SET spent_cents = balances.total,
+		surplus_cents = CASE WHEN has_budget THEN MAX(amount_cents - balances.total, 0) ELSE 0 END,
+		deficit_cents = CASE WHEN has_budget THEN MAX(balances.total - amount_cents, 0) ELSE 0 END
 	FROM (
-		SELECT b.id, ROUND(COALESCE(SUM(e.amount), 0), 2) AS total
+		SELECT b.id, COALESCE(SUM(e.amount_cents), 0) AS total
 		FROM affected b
 		LEFT JOIN expense_items e ON e.timestamp >= b.month || '-01'
 			AND e.timestamp < date(b.month || '-01', '+1 month')
@@ -105,105 +105,25 @@ func openDB(path string) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := conn.Exec(`
-	CREATE TABLE IF NOT EXISTS categories (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		name TEXT UNIQUE NOT NULL,
-		description TEXT,
-		hex_color TEXT,
-		slug TEXT UNIQUE
-	);
-	CREATE TABLE IF NOT EXISTS expense_items (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		name TEXT NOT NULL,
-		description TEXT,
-		timestamp DATETIME NOT NULL,
-		amount DECIMAL(10, 2) NOT NULL,
-		category_id INTEGER,
-		FOREIGN KEY (category_id) REFERENCES categories(id)
-	);
-	CREATE INDEX IF NOT EXISTS expense_timestamp_amount ON expense_items(timestamp, amount);
-	CREATE TABLE IF NOT EXISTS monthly_budget (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		month TEXT UNIQUE NOT NULL,
-		amount DECIMAL(10, 2) NOT NULL,
-		has_budget INTEGER NOT NULL DEFAULT 1,
-		spent DECIMAL(10, 2) NOT NULL DEFAULT 0,
-		surplus DECIMAL(10, 2) NOT NULL DEFAULT 0,
-		deficit DECIMAL(10, 2) NOT NULL DEFAULT 0
-	);`); err != nil {
-		conn.Close()
-		return nil, err
-	}
-	if err := addBalanceColumns(conn); err != nil {
-		conn.Close()
-		return nil, err
-	}
-	if err := ensureDefaultCategory(conn); err != nil {
-		conn.Close()
-		return nil, err
-	}
-	// Older versions could save an expense after its category had been deleted.
-	if _, err := conn.Exec(`UPDATE expense_items
-		SET category_id = (SELECT id FROM categories WHERE slug = ?)
-		WHERE NOT EXISTS (SELECT 1 FROM categories WHERE id = expense_items.category_id)`, defaultCategorySlug); err != nil {
+	if err := initializeDB(conn); err != nil {
 		conn.Close()
 		return nil, err
 	}
 	return conn, nil
 }
 
-// addBalanceColumns upgrades missing budget columns in conn and recomputes
-// spending and balances. Any failure rolls back the upgrade and returns the error.
-func addBalanceColumns(conn *sql.DB) error {
-	tx, err := conn.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-
-	for _, column := range []string{"surplus", "deficit", "spent", "has_budget"} {
-		var exists bool
-		err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('monthly_budget') WHERE name = ?)", column).Scan(&exists)
-		if err != nil {
-			return err
-		}
-		if exists {
-			continue
-		}
-		if column == "has_budget" {
-			// Legacy zero amounts were indistinguishable from placeholders and displayed as unset in history.
-			_, err = tx.Exec(`ALTER TABLE monthly_budget ADD COLUMN has_budget INTEGER NOT NULL DEFAULT 1;
-				UPDATE monthly_budget SET has_budget = 0 WHERE amount = 0`)
-		} else {
-			_, err = tx.Exec("ALTER TABLE monthly_budget ADD COLUMN " + column + " DECIMAL(10, 2) NOT NULL DEFAULT 0")
-		}
-		if err != nil {
-			return err
-		}
-	}
-	if _, err := tx.Exec(`
-		INSERT INTO monthly_budget (month, amount, has_budget)
-		SELECT DISTINCT substr(timestamp, 1, 7), 0, 0 FROM expense_items
-		WHERE substr(timestamp, 1, 7) NOT IN (SELECT month FROM monthly_budget);
-		WITH affected AS (SELECT id, month FROM monthly_budget)` + updateBalancesSQL); err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
-// ensureDefaultCategory adds the default category to conn if it is missing. An
+// ensureDefaultCategory adds the default category in tx if it is missing. An
 // existing category named Uncategorized becomes the default instead of getting a
 // near duplicate. The error is non-nil if a query fails.
-func ensureDefaultCategory(conn *sql.DB) error {
-	_, err := conn.Exec(`
+func ensureDefaultCategory(tx *sql.Tx) error {
+	_, err := tx.Exec(`
 	UPDATE categories SET slug = ?1
 	WHERE id = (SELECT MIN(id) FROM categories WHERE LOWER(name) = 'uncategorized')
 		AND NOT EXISTS (SELECT 1 FROM categories WHERE slug = ?1)`, defaultCategorySlug)
 	if err != nil {
 		return err
 	}
-	_, err = conn.Exec(`
+	_, err = tx.Exec(`
 	INSERT INTO categories (name, slug)
 	SELECT 'Uncategorized', ?1
 	WHERE NOT EXISTS (SELECT 1 FROM categories WHERE slug = ?1)`, defaultCategorySlug)
@@ -236,7 +156,7 @@ func (app *App) execAndUpdateBalances(expenseID *int, month, query string, args 
 		return err
 	}
 	if month != "" && month != original {
-		if _, err := tx.Exec(`INSERT INTO monthly_budget (month, amount, has_budget)
+		if _, err := tx.Exec(`INSERT INTO monthly_budget (month, amount_cents, has_budget)
 			SELECT ?1, 0, 0 WHERE NOT EXISTS (SELECT 1 FROM monthly_budget WHERE month = ?1)`, month); err != nil {
 			return err
 		}

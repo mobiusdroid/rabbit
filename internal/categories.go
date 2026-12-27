@@ -22,7 +22,7 @@ type Category struct {
 	IsDefault   bool
 	ItemCount   int
 	Items       []ExpenseItem
-	Total       float64
+	Total       Money
 }
 
 // CategoryForm holds a submitted category and any validation errors. ID is the

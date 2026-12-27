@@ -4,9 +4,7 @@ import (
 	"bytes"
 	"database/sql"
 	"embed"
-	"fmt"
 	"html/template"
-	"math"
 	"net/http"
 	"slices"
 	"time"
@@ -19,7 +17,7 @@ var assets embed.FS
 
 var homeTemplate = template.Must(template.New("index.html").Funcs(template.FuncMap{
 	"prettyDate": formatTime,
-	"abs":        math.Abs,
+	"money":      formatAmount,
 }).ParseFS(assets, "templates/*.html"))
 
 // HomePage is the data rendered by templates/index.html. Month is the start of the
@@ -32,13 +30,13 @@ var homeTemplate = template.Must(template.New("index.html").Funcs(template.FuncM
 // name of the category that takes over the expenses of deleted ones.
 type HomePage struct {
 	Categories   []Category
-	MonthTotal   float64
+	MonthTotal   Money
 	Month        time.Time
 	Months       []MonthSlot
 	MinDate      string
 	MaxDate      string
-	Budget       sql.NullFloat64
-	Remaining    float64
+	Budget       sql.Null[Money]
+	Remaining    Money
 	BudgetForm   BudgetForm
 	CategoryForm CategoryForm
 	ExpenseForm  ExpenseForm
@@ -96,10 +94,9 @@ func (app *App) renderHome(w http.ResponseWriter, status int, page HomePage) {
 		return
 	}
 	if page.Budget.Valid {
-		// Summed floats drift, which could report a fully spent budget as overspent.
-		page.Remaining = (math.Round(page.Budget.Float64*100) - math.Round(page.MonthTotal*100)) / 100
+		page.Remaining = page.Budget.V - page.MonthTotal
 		if page.BudgetForm.Errors == nil {
-			page.BudgetForm.Amount = fmt.Sprintf("%.2f", page.Budget.Float64)
+			page.BudgetForm.Amount = formatAmount(page.Budget.V)
 		}
 	}
 
@@ -168,7 +165,7 @@ func (app *App) loadCategoriesWithItems(monthStart time.Time) ([]Category, error
 
 	nextMonthStart := monthStart.AddDate(0, 1, 0)
 
-	itemRows, err := app.db.Query(`SELECT id, name, COALESCE(description, ''), timestamp, amount, category_id
+	itemRows, err := app.db.Query(`SELECT id, name, COALESCE(description, ''), timestamp, amount_cents, category_id
 		FROM expense_items
 		WHERE timestamp >= ? AND timestamp < ?
 		ORDER BY timestamp DESC`,

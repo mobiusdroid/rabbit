@@ -49,22 +49,22 @@ func TestPreviousMonth(t *testing.T) {
 		step             string
 		handler          http.HandlerFunc
 		values           url.Values
-		surplus, deficit float64
+		surplus, deficit Money
 	}{
-		{"budget", app.setBudgetHandler, url.Values{"amount": {"100"}, "month": {month}}, 100, 0},
-		{"add", app.addExpenseItemHandler, expense, 70, 0},
-		{"edit", app.editExpenseItemHandler, edited, 0, 20},
-		{"edit category", app.editCategoryHandler, url.Values{"id": {"2"}, "name": {"Meals"}, "month": {month}}, 0, 20},
-		{"delete category", app.deleteCategoryHandler, url.Values{"id": {"2"}, "month": {month}}, 0, 20},
-		{"add category", app.addCategoryHandler, url.Values{"name": {"Pets"}, "month": {month}}, 0, 20},
-		{"delete", app.deleteExpenseItemHandler, url.Values{"id": {"1"}, "month": {month}}, 100, 0},
+		{"budget", app.setBudgetHandler, url.Values{"amount": {"100"}, "month": {month}}, 10000, 0},
+		{"add", app.addExpenseItemHandler, expense, 7000, 0},
+		{"edit", app.editExpenseItemHandler, edited, 0, 2000},
+		{"edit category", app.editCategoryHandler, url.Values{"id": {"2"}, "name": {"Meals"}, "month": {month}}, 0, 2000},
+		{"delete category", app.deleteCategoryHandler, url.Values{"id": {"2"}, "month": {month}}, 0, 2000},
+		{"add category", app.addCategoryHandler, url.Values{"name": {"Pets"}, "month": {month}}, 0, 2000},
+		{"delete", app.deleteExpenseItemHandler, url.Values{"id": {"1"}, "month": {month}}, 10000, 0},
 	} {
 		w := post(tc.handler, tc.values)
 		if got := w.Header().Get("Location"); w.Code != http.StatusSeeOther || got != home {
 			t.Errorf("%s: got status %d to %q, want a redirect to %s", tc.step, w.Code, got, home)
 		}
 		app.checkBalance(t, tc.step, month, tc.surplus, tc.deficit)
-		app.checkBalance(t, tc.step, currentMonth(), 500, 0)
+		app.checkBalance(t, tc.step, currentMonth(), 50000, 0)
 	}
 }
 

@@ -2,6 +2,7 @@ package internal
 
 import (
 	"bytes"
+	"database/sql"
 	"net/http"
 	"net/url"
 	"os"
@@ -14,13 +15,13 @@ import (
 // TestOldDatabaseGainsBalances checks openDB upgrades a table without the columns.
 func TestOldDatabaseGainsBalances(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "old.db")
-	old, err := openDB(path)
+	old, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := old.Exec(`
-		ALTER TABLE monthly_budget DROP COLUMN surplus;
-		ALTER TABLE monthly_budget DROP COLUMN deficit;
+		CREATE TABLE monthly_budget (id INTEGER PRIMARY KEY, month TEXT UNIQUE NOT NULL, amount DECIMAL(10,2) NOT NULL);
+		CREATE TABLE expense_items (id INTEGER PRIMARY KEY, name TEXT, description TEXT, timestamp DATETIME, amount DECIMAL(10,2) NOT NULL, category_id INTEGER);
 		INSERT INTO monthly_budget (month, amount) VALUES ('2026-11', 10);
 		INSERT INTO expense_items (name, timestamp, amount) VALUES ('Lunch', '2026-11-28T12:48', 14.5);`); err != nil {
 		t.Fatal(err)
@@ -33,7 +34,7 @@ func TestOldDatabaseGainsBalances(t *testing.T) {
 			t.Fatal(err)
 		}
 		app := &App{db: conn}
-		app.checkBalance(t, step, "2026-11", 0, 4.5)
+		app.checkBalance(t, step, "2026-11", 0, 450)
 		conn.Close()
 	}
 }
@@ -204,7 +205,7 @@ func TestForeignKeysOnEveryConnection(t *testing.T) {
 				t.Error(err)
 			}
 		})
-		_, err = conn.ExecContext(ctx, `INSERT INTO expense_items (name, timestamp, amount, category_id)
+		_, err = conn.ExecContext(ctx, `INSERT INTO expense_items (name, timestamp, amount_cents, category_id)
 			VALUES ('Lunch', '2026-01-01T12:00', 20, 999)`)
 		if !isForeignKeyViolation(err) {
 			t.Errorf("connection %d expected a foreign key violation, got %v", i, err)
@@ -223,7 +224,7 @@ func TestRepairOrphanedExpenses(t *testing.T) {
 		PRAGMA foreign_keys = OFF;
 		UPDATE categories SET name = 'Other';
 		INSERT INTO categories (name) VALUES ('Food');
-		INSERT INTO expense_items (name, timestamp, amount, category_id) VALUES
+		INSERT INTO expense_items (name, timestamp, amount_cents, category_id) VALUES
 			('Lunch', '2026-01-01T12:00', 20, 999),
 			('Bus', '2026-01-01T13:00', 5, NULL),
 			('Dinner', '2026-01-01T18:00', 10, 2);`)
@@ -238,9 +239,9 @@ func TestRepairOrphanedExpenses(t *testing.T) {
 			t.Fatal(err)
 		}
 		var recovered, valid, spent int
-		err = conn.QueryRow(`SELECT SUM(CASE WHEN c.slug = ? THEN e.amount ELSE 0 END),
-			SUM(CASE WHEN c.name = 'Food' THEN e.amount ELSE 0 END),
-			(SELECT spent FROM monthly_budget WHERE month = '2026-01')
+		err = conn.QueryRow(`SELECT SUM(CASE WHEN c.slug = ? THEN e.amount_cents ELSE 0 END),
+			SUM(CASE WHEN c.name = 'Food' THEN e.amount_cents ELSE 0 END),
+			(SELECT spent_cents FROM monthly_budget WHERE month = '2026-01')
 			FROM expense_items e JOIN categories c ON e.category_id = c.id`, defaultCategorySlug).
 			Scan(&recovered, &valid, &spent)
 		conn.Close()
@@ -260,9 +261,9 @@ func TestBudgetUpgrade(t *testing.T) {
 	}
 	_, err = old.Exec(`
 		ALTER TABLE monthly_budget DROP COLUMN has_budget;
-		ALTER TABLE monthly_budget DROP COLUMN spent;
-		INSERT INTO monthly_budget (month, amount, deficit) VALUES (?1, 0, 20), ('2000-02', 50, 0);
-		INSERT INTO expense_items (name, timestamp, amount, category_id) VALUES ('Lunch', ?1 || '-01T12:00', 20, 1);`, month)
+		ALTER TABLE monthly_budget DROP COLUMN spent_cents;
+		INSERT INTO monthly_budget (month, amount_cents, deficit_cents) VALUES (?1, 0, 20), ('2000-02', 5000, 0);
+		INSERT INTO expense_items (name, timestamp, amount_cents, category_id) VALUES ('Lunch', ?1 || '-01T12:00', 2000, 1);`, month)
 	old.Close()
 	if err != nil {
 		t.Fatal(err)
@@ -275,19 +276,19 @@ func TestBudgetUpgrade(t *testing.T) {
 		t.Cleanup(func() { conn.Close() })
 		var set bool
 		var spent, deficit int
-		if err := conn.QueryRow("SELECT has_budget, spent, deficit FROM monthly_budget WHERE month = ?", month).Scan(&set, &spent, &deficit); err != nil {
+		if err := conn.QueryRow("SELECT has_budget, spent_cents, deficit_cents FROM monthly_budget WHERE month = ?", month).Scan(&set, &spent, &deficit); err != nil {
 			t.Fatal(err)
 		}
 		wantDeficit := 0
 		if explicit {
-			wantDeficit = 20
+			wantDeficit = 2000
 		}
-		if set != explicit || spent != 20 || deficit != wantDeficit {
+		if set != explicit || spent != 2000 || deficit != wantDeficit {
 			t.Errorf("explicit %v: got set %v, spent %d, deficit %d", explicit, set, spent, deficit)
 		}
 		var amount int
-		if err := conn.QueryRow("SELECT amount FROM monthly_budget WHERE month = '2000-02' AND has_budget").Scan(&amount); err != nil || amount != 50 {
-			t.Fatalf("got budget %d, %v, want 50", amount, err)
+		if err := conn.QueryRow("SELECT amount_cents FROM monthly_budget WHERE month = '2000-02' AND has_budget").Scan(&amount); err != nil || amount != 5000 {
+			t.Fatalf("got budget %d, %v, want 5000", amount, err)
 		}
 		if !explicit {
 			app := &App{db: conn}

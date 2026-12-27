@@ -32,13 +32,13 @@
                     <div class="tip">
                         <strong>{{.Start.Format "January 2006"}}</strong>
                         {{if .Recorded}}
-                        <div><span><i class="{{if .HasBudget}}spent{{else}}no-budget{{end}}"></i>Spent</span> <span>${{printf "%.2f" .Spent}}</span></div>
+                        <div><span><i class="{{if .HasBudget}}spent{{else}}no-budget{{end}}"></i>Spent</span> <span>${{money .Spent}}</span></div>
                         {{if .HasBudget}}
-                        <div><span><i class="budget-key"></i>Budget</span> <span>${{printf "%.2f" .Budget}}</span></div>
-                        {{if gt .Deficit 0.0}}
-                        <div><span><i class="over"></i>Deficit</span> <span>${{printf "%.2f" .Deficit}}</span></div>
+                        <div><span><i class="budget-key"></i>Budget</span> <span>${{money .Budget}}</span></div>
+                        {{if gt .Deficit 0}}
+                        <div><span><i class="over"></i>Deficit</span> <span>${{money .Deficit}}</span></div>
                         {{else}}
-                        <div><span><i class="surplus"></i>Surplus</span> <span>${{printf "%.2f" .Surplus}}</span></div>
+                        <div><span><i class="surplus"></i>Surplus</span> <span>${{money .Surplus}}</span></div>
                         {{end}}
                         {{else}}
                         <div>No budget set</div>
@@ -67,10 +67,10 @@
                 {{range .Months}}{{if .Recorded}}
                 <tr>
                     <td>{{.Start.Format "Jan 2006"}}</td>
-                    <td>{{if .HasBudget}}${{printf "%.2f" .Budget}}{{else}}None{{end}}</td>
-                    <td>${{printf "%.2f" .Spent}}</td>
-                    <td>{{if .HasBudget}}${{printf "%.2f" .Surplus}}{{else}}–{{end}}</td>
-                    <td>{{if .HasBudget}}${{printf "%.2f" .Deficit}}{{else}}–{{end}}</td>
+                    <td>{{if .HasBudget}}${{money .Budget}}{{else}}None{{end}}</td>
+                    <td>${{money .Spent}}</td>
+                    <td>{{if .HasBudget}}${{money .Surplus}}{{else}}–{{end}}</td>
+                    <td>{{if .HasBudget}}${{money .Deficit}}{{else}}–{{end}}</td>
                 </tr>
                 {{end}}{{end}}
             </tbody>

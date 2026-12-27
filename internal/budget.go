@@ -15,9 +15,9 @@ type BudgetForm struct {
 
 // loadBudget returns the budget for month, given as YYYY-MM. The result is
 // invalid if the month has no explicit budget, and the error is non-nil only if the query fails.
-func (app *App) loadBudget(month string) (sql.NullFloat64, error) {
-	var budget sql.NullFloat64
-	err := app.db.QueryRow("SELECT amount FROM monthly_budget WHERE month = ? AND has_budget", month).Scan(&budget)
+func (app *App) loadBudget(month string) (sql.Null[Money], error) {
+	var budget sql.Null[Money]
+	err := app.db.QueryRow("SELECT amount_cents FROM monthly_budget WHERE month = ? AND has_budget", month).Scan(&budget)
 	if errors.Is(err, sql.ErrNoRows) {
 		return budget, nil
 	}
@@ -46,15 +46,16 @@ func (app *App) setBudgetHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	form := BudgetForm{Amount: strings.TrimSpace(r.PostFormValue("amount")), Errors: FormErrors{}}
-	if msg := validateAmount(form.Amount); msg != "" {
+	amount, msg := parseAmount(form.Amount)
+	if msg != "" {
 		form.Errors["amount"] = msg
 		app.renderHome(w, http.StatusUnprocessableEntity, HomePage{Month: month, BudgetForm: form})
 		return
 	}
 
-	err := app.execAndUpdateBalances(nil, value, `INSERT INTO monthly_budget (month, amount) VALUES (?, ?)
-		ON CONFLICT (month) DO UPDATE SET amount = excluded.amount, has_budget = 1`,
-		value, form.Amount)
+	err := app.execAndUpdateBalances(nil, value, `INSERT INTO monthly_budget (month, amount_cents) VALUES (?, ?)
+		ON CONFLICT (month) DO UPDATE SET amount_cents = excluded.amount_cents, has_budget = 1`,
+		value, amount)
 	if err != nil {
 		serverError(w, "save budget", err)
 		return

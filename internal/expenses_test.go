@@ -251,7 +251,7 @@ func TestCategoryDisappearsDuringSave(t *testing.T) {
 			if err != nil || form.Amount != "5.00" || form.CategoryID != 1 || app.countRows(t, "expense_items") != 1 {
 				t.Errorf("expenses changed after rejected save: %+v, %v", form, err)
 			}
-			app.checkBalance(t, operation, currentMonth(), 5, 0)
+			app.checkBalance(t, operation, currentMonth(), 500, 0)
 		})
 	}
 }

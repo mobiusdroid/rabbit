@@ -11,8 +11,8 @@ import (
 // TestLoadHistory checks the 12 month range and the totals, across a year boundary.
 func TestLoadHistory(t *testing.T) {
 	app := newTestApp(t)
-	if _, err := app.db.Exec(`INSERT INTO monthly_budget (month, amount, spent, surplus, deficit) VALUES
-		('2025-03', 1, 1, 0, 0), ('2025-04', 100, 74.5, 25.5, 0), ('2026-03', 100, 120, 0, 20), ('2026-04', 1, 1, 0, 0)`); err != nil {
+	if _, err := app.db.Exec(`INSERT INTO monthly_budget (month, amount_cents, spent_cents, surplus_cents, deficit_cents) VALUES
+		('2025-03', 1, 1, 0, 0), ('2025-04', 10000, 7450, 2550, 0), ('2026-03', 10000, 12000, 0, 2000), ('2026-04', 1, 1, 0, 0)`); err != nil {
 		t.Fatal(err)
 	}
 	months, err := app.loadHistory(monthSlots(time.Date(2026, 3, 31, 12, 0, 0, 0, time.UTC)))
@@ -30,8 +30,8 @@ func TestLoadHistory(t *testing.T) {
 			t.Errorf("month %d: got recorded %v, want %v", i, m.Recorded, want)
 		}
 	}
-	if months[0].Spent != 74.5 || months[11].Spent != 120 {
-		t.Errorf("got totals %v and %v, want 74.5 and 120", months[0].Spent, months[11].Spent)
+	if months[0].Spent != 7450 || months[11].Spent != 12000 {
+		t.Errorf("got totals %v and %v, want 7450 and 12000", months[0].Spent, months[11].Spent)
 	}
 }
 
@@ -39,11 +39,11 @@ func TestLoadHistory(t *testing.T) {
 func TestNewHistoryChart(t *testing.T) {
 	chart := newHistoryChart([]HistoryMonth{
 		{},
-		{HasBudget: true, Budget: 100, Spent: 50},
-		{HasBudget: true, Budget: 250, Spent: 500},
-		{Spent: 20},
-		{HasBudget: true, Budget: 100},
-		{HasBudget: true, Budget: 100, Spent: 100},
+		{HasBudget: true, Budget: 10000, Spent: 5000},
+		{HasBudget: true, Budget: 25000, Spent: 50000},
+		{Spent: 2000},
+		{HasBudget: true, Budget: 10000},
+		{HasBudget: true, Budget: 10000, Spent: 10000},
 	})
 	if n := len(chart.Ticks); n != 6 || chart.Ticks[5].Label != "$500" || chart.Ticks[5].Y != chartTop || chart.Ticks[0].Y != chartBottom {
 		t.Errorf("got ticks %v, want $0 to $500 over the full height", chart.Ticks)
@@ -78,7 +78,7 @@ func TestLoadCategoryTrends(t *testing.T) {
 	}{
 		{"2026-04-01T00:00", 12}, {"2026-03-31T23:59", 11}, {"2025-06-01T00:00", 2}, {"2025-06-02T00:00", 2}, {"2025-03-31T23:59", 0},
 	} {
-		if _, err := app.db.Exec("INSERT INTO expense_items (name, timestamp, amount, category_id) VALUES ('Gum', ?, 0.1, 2)", tc.timestamp); err != nil {
+		if _, err := app.db.Exec("INSERT INTO expense_items (name, timestamp, amount_cents, category_id) VALUES ('Gum', ?, 10, 2)", tc.timestamp); err != nil {
 			t.Fatal(err)
 		}
 		if _, first, err := app.loadCategoryTrends(slots); err != nil || first != tc.wantFirst {
@@ -90,8 +90,8 @@ func TestLoadCategoryTrends(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	food := make([]float64, 12)
-	food[2], food[11] = 0.2, 0.1
+	food := make([]Money, 12)
+	food[2], food[11] = 20, 10
 	if len(trends) != 2 || trends[0].Total != 0 || trends[1].Name != "Food" || !reflect.DeepEqual(trends[1].Spent, food) {
 		t.Errorf("got %+v, want nothing for the default category and %v for Food", trends, food)
 	}
@@ -99,8 +99,8 @@ func TestLoadCategoryTrends(t *testing.T) {
 
 // TestLimitTrends checks small categories are combined and unused ones left out.
 func TestLimitTrends(t *testing.T) {
-	trend := func(name string, spent float64) CategoryTrend {
-		return CategoryTrend{Name: name, Spent: []float64{spent}, Total: spent}
+	trend := func(name string, spent Money) CategoryTrend {
+		return CategoryTrend{Name: name, Spent: []Money{spent}, Total: spent}
 	}
 	few := limitTrends([]CategoryTrend{trend("unused", 0), trend("a", 5)})
 	if len(few) != 1 || few[0].Name != "a" || few[0].Color != 1 {
@@ -108,7 +108,7 @@ func TestLimitTrends(t *testing.T) {
 	}
 
 	var many []CategoryTrend
-	for i, spent := range []float64{3, 9, 9, 9, 1, 9, 9, 9, 9} {
+	for i, spent := range []Money{3, 9, 9, 9, 1, 9, 9, 9, 9} {
 		many = append(many, trend(string(rune('a'+i)), spent))
 	}
 	limited := limitTrends(many)
@@ -125,10 +125,10 @@ func TestLimitTrends(t *testing.T) {
 // TestLimitTrendsTiedCutoff checks that early ties cannot displace a larger, newer category.
 func TestLimitTrendsTiedCutoff(t *testing.T) {
 	var trends []CategoryTrend
-	for i, spent := range []float64{1, 1, 1, 1, 1, 1, 1, 1, 100} {
-		trends = append(trends, CategoryTrend{Name: string(rune('a' + i)), Total: spent, Spent: []float64{spent, 0}})
+	for i, spent := range []Money{1, 1, 1, 1, 1, 1, 1, 1, 100} {
+		trends = append(trends, CategoryTrend{Name: string(rune('a' + i)), Total: spent, Spent: []Money{spent, 0}})
 	}
-	trends[7].Spent = []float64{0, 1}
+	trends[7].Spent = []Money{0, 1}
 
 	got := limitTrends(trends)
 	if len(got) != 8 {
@@ -140,7 +140,7 @@ func TestLimitTrendsTiedCutoff(t *testing.T) {
 		}
 	}
 	others := got[7]
-	if others.Name != "All other categories" || others.Total != 2 || !reflect.DeepEqual(others.Spent, []float64{1, 1}) {
+	if others.Name != "All other categories" || others.Total != 2 || !reflect.DeepEqual(others.Spent, []Money{1, 1}) {
 		t.Errorf("got %+v, want only g and h combined", others)
 	}
 }
@@ -149,7 +149,7 @@ func TestLimitTrendsTiedCutoff(t *testing.T) {
 func TestLimitTrendsEightActive(t *testing.T) {
 	var trends []CategoryTrend
 	for i := range 9 {
-		trends = append(trends, CategoryTrend{Name: string(rune('a' + i)), Total: float64(i), Spent: []float64{float64(i)}})
+		trends = append(trends, CategoryTrend{Name: string(rune('a' + i)), Total: Money(i), Spent: []Money{Money(i)}})
 	}
 	got := limitTrends(trends)
 	if len(got) != 8 {
@@ -165,7 +165,7 @@ func TestLimitTrendsEightActive(t *testing.T) {
 // TestNewTrendChart checks lines start at the first recorded month and end in a dot.
 func TestNewTrendChart(t *testing.T) {
 	slots := monthSlots(time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC))
-	spent := make([]float64, 12)
+	spent := make([]Money, 12)
 	spent[10] = 500
 	for first, want := range map[int]int{9: 2, 11: 0} {
 		chart := newTrendChart(slots, []CategoryTrend{{Spent: spent}}, first)
@@ -205,7 +205,7 @@ func TestCategoryTrendIsShown(t *testing.T) {
 // TestAxis checks the gridline spacing and labels from small to the largest amounts.
 func TestAxis(t *testing.T) {
 	for largest, want := range map[float64]string{
-		0.3: "$1", 844.27: "$200", 5000: "$1000", 60000: "$20K", maxAmount: "$20M",
+		0.3: "$1", 844.27: "$200", 5000: "$1000", 60000: "$20K", float64(maxAmount) / 100: "$20M",
 	} {
 		if got := axisLabel(tickStep(largest)); got != want {
 			t.Errorf("largest %v: got step %s, want %s", largest, got, want)

@@ -109,8 +109,8 @@ func TestDeleteCategory(t *testing.T) {
 	if n := app.countRows(t, "expense_items WHERE category_id = 1"); n != 2 {
 		t.Errorf("got %d expenses in the default category, want 2", n)
 	}
-	app.checkBalance(t, "delete category", currentMonth(), 0, 5)
-	app.checkBalance(t, "delete category", earlierMonth(), 0, 5)
+	app.checkBalance(t, "delete category", currentMonth(), 0, 500)
+	app.checkBalance(t, "delete category", earlierMonth(), 0, 500)
 }
 
 // TestDeleteCategoryIsRefused checks requests that must not delete anything.
