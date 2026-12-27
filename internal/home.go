@@ -9,6 +9,7 @@ import (
 	"html/template"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -18,6 +19,7 @@ import (
 var assets embed.FS
 
 var homeTemplate = template.Must(template.New("index.html").Funcs(template.FuncMap{
+	"contains":     strings.Contains,
 	"prettyDate":   formatTime,
 	"submissionID": rand.Text,
 	"money":        formatAmount,
@@ -63,6 +65,9 @@ func formatTime(ts string) string {
 		return ts
 	}
 
+	if t.Second() != 0 || t.Nanosecond() != 0 {
+		return t.Format("Jan 2, 2006 @ 3:04:05.999999999 PM")
+	}
 	return t.Format("Jan 2, 2006 @ 3:04 PM")
 }
 
@@ -161,7 +166,7 @@ func (app *App) renderHome(w http.ResponseWriter, r *http.Request, status int, p
 	page.Months = slices.Clone(slots)
 	slices.Reverse(page.Months)
 	earliest, latest := dateRange(now)
-	page.MinDate, page.MaxDate = earliest.Format("2006-01-02T15:04"), latest.Format("2006-01-02T15:04")
+	page.MinDate, page.MaxDate = earliest.Format(localSecond), latest.Format(localSecond)
 	if page.ExpenseForm.Errors == nil && !page.Month.Equal(page.Months[0].Start) {
 		// An empty date input opens its calendar on today, far from the month being filled in.
 		page.ExpenseForm.Timestamp = page.Month.Format("2006-01-02") + "T12:00"

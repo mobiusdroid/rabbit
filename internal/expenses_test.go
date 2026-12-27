@@ -129,7 +129,7 @@ func TestEditCannotMoveExpenseOutOfRange(t *testing.T) {
 		t.Errorf("got date %s, %v, want it unchanged", form.Timestamp, err)
 	}
 	earliest, latest := dateRange(time.Now())
-	limits := `min="` + earliest.Format("2006-01-02T15:04") + `" max="` + latest.Format("2006-01-02T15:04") + `"`
+	limits := `step="1" min="` + earliest.Format("2006-01-02T15:04:05") + `" max="` + latest.Format("2006-01-02T15:04:05") + `"`
 	if n := strings.Count(w.Body.String(), limits); n != 2 {
 		t.Errorf("got %d date inputs with %s, want 2", n, limits)
 	}
@@ -252,6 +252,39 @@ func TestCategoryDisappearsDuringSave(t *testing.T) {
 				t.Errorf("expenses changed after rejected save: %+v, %v", form, err)
 			}
 			app.checkBalance(t, operation, currentMonth(), 500, 0)
+		})
+	}
+}
+
+// TestExpenseTimestampRoundTrip checks an amount-only edit retains the original local time.
+func TestExpenseTimestampRoundTrip(t *testing.T) {
+	for _, clock := range []string{"12:34", "12:34:07", "12:34:00.125"} {
+		t.Run(clock, func(t *testing.T) {
+			app := newTestApp(t)
+			stamp := currentMonth() + "-02T" + clock
+			values := url.Values{
+				"name": {"Lunch"}, "timestamp": {stamp}, "amount": {"5"}, "category_id": {"2"},
+			}
+			if w := post(app.addExpenseItemHandler, values); w.Code != http.StatusSeeOther {
+				t.Fatalf("add returned %d", w.Code)
+			}
+			form, err := loadExpenseForm(app.db, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			values.Set("id", "1")
+			values.Set("timestamp", form.Timestamp)
+			values.Set("amount", "6")
+			if w := post(app.editExpenseItemHandler, values); w.Code != http.StatusSeeOther {
+				t.Fatalf("edit returned %d", w.Code)
+			}
+			var saved string
+			if err := app.db.QueryRow("SELECT CAST(timestamp AS TEXT) FROM expense_items WHERE id=1").Scan(&saved); err != nil {
+				t.Fatal(err)
+			}
+			if saved != stamp {
+				t.Errorf("edit changed timestamp from %q to %q", stamp, saved)
+			}
 		})
 	}
 }

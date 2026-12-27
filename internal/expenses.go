@@ -85,7 +85,7 @@ func loadExpenseForm(db dbReader, id int) (ExpenseForm, error) {
 
 	// The driver returns RFC 3339, which datetime-local inputs show as blank.
 	if t, err := time.Parse(time.RFC3339, form.Timestamp); err == nil {
-		form.Timestamp = t.Format("2006-01-02T15:04")
+		form.Timestamp = strings.TrimSuffix(t.Format(localSecond+".999999999"), ":00")
 	}
 	form.Amount = formatAmount(amount)
 	return form, nil

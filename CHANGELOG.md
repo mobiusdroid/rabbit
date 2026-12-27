@@ -16,6 +16,8 @@ All notable changes to rabbit are listed here. The format follows
 
 ### Fixed
 
+- Preserve seconds when editing expenses and allow timestamps through the last
+  second of the current month.
 - Keep a delayed edit response from replacing a newer draft.
 - Block repeated form submissions while saving. Replaying the same add-expense
   form now shows a warning instead of recording a second purchase.

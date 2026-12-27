@@ -4,8 +4,10 @@ package internal
 
 import (
 	"net/http"
+	"net/url"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/page"
@@ -173,4 +175,47 @@ func TestBrowserStoppedSubmission(t *testing.T) {
 	b.wait(`!document.querySelector('form[action="/add-expense-item"] button').disabled`)
 	b.submit(addExpense + " button")
 	b.wait(`document.querySelector('#month-total strong').textContent === '$12.50'`)
+}
+
+// TestBrowserExpenseSeconds checks both forms accept the last second of the month.
+func TestBrowserExpenseSeconds(t *testing.T) {
+	b := newBrowser(t)
+	b.do(chromedp.Navigate(b.url))
+	b.fillLunch()
+	_, latest := dateRange(time.Now())
+	stamp := latest.Format("2006-01-02T15:04:05")
+	b.do(chromedp.SetValue(chromedp.CSS(addExpense+" [name=timestamp]"), stamp))
+	b.wait(`document.querySelector('form[action="/add-expense-item"] [name=timestamp]').validity.valid`)
+	b.submit(addExpense + " button")
+	b.checkTimestampAfterEdit(stamp, "11:59:59 PM")
+}
+
+// TestBrowserSavedMilliseconds checks that editing a stored fractional time passes browser validation.
+func TestBrowserSavedMilliseconds(t *testing.T) {
+	app := newTestApp(t)
+	stamp := currentMonth() + "-02T12:34:00.125"
+	w := post(app.addExpenseItemHandler, url.Values{
+		"name": {"Lunch"}, "timestamp": {stamp}, "amount": {"12.50"}, "category_id": {"2"},
+	})
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("add returned %d", w.Code)
+	}
+	b := browserForHandler(t, app.newHandler())
+	b.do(chromedp.Navigate(b.url))
+	b.checkTimestampAfterEdit(stamp, "12:34:00.125 PM")
+}
+
+// checkTimestampAfterEdit changes only the amount and checks the input stamp and displayed time.
+func (b browserTest) checkTimestampAfterEdit(stamp, display string) {
+	b.t.Helper()
+	b.do(chromedp.Click(chromedp.CSS("#expense-1 a")))
+	validStamp := `document.querySelector('#expense-1 [name=timestamp]')?.value === '` + stamp + `' &&
+		document.querySelector('#expense-1 [name=timestamp]').validity.valid`
+	b.wait(validStamp)
+	b.do(chromedp.SetValue(chromedp.CSS("#expense-1 [name=amount]"), "13.50"),
+		chromedp.Click(chromedp.CSS("#edit-form button")))
+	b.wait(`document.querySelector('#expense-1 .amount')?.textContent === '$13.50' &&
+		document.querySelector('#expense-1 .date').textContent.includes('` + display + `')`)
+	b.do(chromedp.Click(chromedp.CSS("#expense-1 a")))
+	b.wait(validStamp)
 }

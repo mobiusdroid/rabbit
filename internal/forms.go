@@ -12,6 +12,8 @@ const (
 	maxNameLength        = 100
 	maxDescriptionLength = 500
 	maxFormBytes         = 64 << 10
+	localMinute          = "2006-01-02T15:04"
+	localSecond          = localMinute + ":05"
 )
 
 // FormErrors maps a form field name to the message shown beside that field.
@@ -55,10 +57,10 @@ func validateTimestamp(value string) string {
 	if value == "" {
 		return "This field is required."
 	}
-	t, err := time.Parse("2006-01-02T15:04", value)
+	t, err := time.Parse(localMinute, value)
 	if err != nil {
 		// Browsers include seconds when the user's picker sets them.
-		t, err = time.Parse("2006-01-02T15:04:05", value)
+		t, err = time.Parse(localSecond, value)
 	}
 	if err != nil {
 		return "Enter a valid date and time."
