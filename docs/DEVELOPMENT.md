@@ -30,7 +30,7 @@ receive `HistoryChart` and `TrendChart` separately.
 ## Tests
 
 ```bash
-go test ./...                    # the whole suite
+go test ./...                    # the default suite
 go test -race ./...              # what CI runs; catches data races
 go test -run Budget ./...        # just the tests whose names match
 ```
@@ -38,6 +38,23 @@ go test -run Budget ./...        # just the tests whose names match
 Use `app := newTestApp(t)` for database-backed handler tests. Each instance uses
 a temporary database with the default category and Food. Test cleanup closes its pool.
 Tests can run separate instances in parallel without sharing data.
+
+### Browser integration tests
+
+Install Chrome or Chromium and run the same command as the separate CI browser job.
+
+```bash
+go test -tags=browser -race -count=1 -run Browser ./...
+```
+
+The tests use chromedp from Go. They prefer `google-chrome` on your PATH and
+otherwise use chromedp's browser discovery. Set `CHROME_BIN` to the executable
+path to choose a specific browser. Each test starts a headless browser with a
+temporary profile, a loopback HTTP server and a temporary SQLite database.
+The default suite runs without a browser. Neither suite requires Node.js.
+
+To debug one interaction, use a narrower test name such as
+`go test -tags=browser -count=1 -run BrowserMonthHistory -v ./internal`.
 
 ### Keeping the architecture documentation current
 

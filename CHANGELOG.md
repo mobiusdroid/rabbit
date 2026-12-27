@@ -16,6 +16,8 @@ All notable changes to rabbit are listed here. The format follows
 
 ### Fixed
 
+- Keep inline expense and category edits open and warn when the browser cannot
+  confirm an update. Previously, it could send a second save request automatically.
 - Let simultaneous saves wait for SQLite's writer lock so short bursts of
   submissions no longer fail immediately with a database lock error.
 - Report a missing category when it is deleted during an edit.

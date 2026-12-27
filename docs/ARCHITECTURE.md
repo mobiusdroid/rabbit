@@ -40,6 +40,14 @@ requests against one database. [architecture_test.go](../internal/architecture_t
 checks this file map and the diagram. [architecture_regression_test.go](../internal/architecture_regression_test.go)
 tests the checks with deliberately mismatched examples.
 
+[browser_test.go](../internal/browser_test.go) starts headless Chrome and a local
+test server for each browser test. The browser suite covers
+[expenses](../internal/browser_expenses_test.go),
+[categories and deletion](../internal/browser_categories_test.go),
+[budget changes](../internal/browser_budget_test.go),
+[month navigation](../internal/browser_months_test.go) and
+[chart interactions](../internal/browser_charts_test.go).
+
 ## Request flow and dependencies
 
 `architecture_test.go` checks the diagram against the Go source, a fresh SQLite database,
@@ -290,6 +298,10 @@ category's heading as the form.
 form. A small script, `static/app.js`, fetches it and swaps in only the expense
 list, month total and charts, so the page does not reload. Without the script, the same links
 and form work through normal page loads.
+
+The script renders validation errors from HTTP 422 responses in place. When a
+save response is missing or unusable, it leaves the edit open with a warning.
+Only the user can retry because the server may already have committed the change.
 
 ## Server errors
 

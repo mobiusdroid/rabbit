@@ -18,7 +18,7 @@ or build:
 
 go build
 
-run tests: go test ./...
+Run the default tests with `go test ./...`. The optional [browser integration tests](docs/DEVELOPMENT.md#browser-integration-tests) use Go and headless Chrome or Chromium.
 
 Just a pet project, hence the name "rabbit" :)
 

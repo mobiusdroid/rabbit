@@ -1,17 +1,23 @@
-// Without this script the same links and form still work, but each step reloads
-// the page, losing the scroll position and anything typed in the other forms.
+/**
+ * Fetches url with the supplied options and updates only the affected sections
+ * to preserve scroll position and drafts. Calls fallback if the response is unusable.
+ * Returns a promise that resolves when the update or fallback finishes.
+ */
 async function updateInPlace(url, options, fallback) {
     let page;
     try {
         const response = await fetch(url, options);
-        page = new DOMParser().parseFromString(await response.text(), "text/html");
+        if (response.ok || response.status === 422) {
+            page = new DOMParser().parseFromString(await response.text(), "text/html");
+        }
     } catch {
         return fallback();
     }
-    if (!page.getElementById("expenses")) {
+    const sections = ["expenses", "month-total", "history", "category-history"];
+    if (!page?.getElementById("expense-category") || sections.some(id => !page.getElementById(id))) {
         return fallback();
     }
-    for (const id of ["expenses", "month-total", "history", "category-history"]) {
+    for (const id of sections) {
         document.getElementById(id).replaceWith(page.getElementById(id));
     }
     // Only the options, so a renamed category shows up without losing the choice made here.
@@ -50,5 +56,12 @@ document.addEventListener("submit", (event) => {
     }
     event.preventDefault();
     const body = new URLSearchParams(new FormData(form));
-    updateInPlace(form.action, { method: "POST", body }, () => form.submit());
+    // A lost response can follow a committed write. Never replay the POST automatically.
+    form.querySelector("[role=alert]")?.remove();
+    updateInPlace(form.action, { method: "POST", body }, () => {
+        const warning = document.createElement("small");
+        warning.setAttribute("role", "alert");
+        warning.textContent = "Could not confirm the update. Check the saved values before retrying.";
+        form.append(warning);
+    });
 });

@@ -355,3 +355,9 @@ article {
 .history :is(th, td):first-child {
     text-align: left;
 }
+
+#edit-form [role=alert], #edit-category-form [role=alert] {
+    display: block;
+    white-space: normal;
+    max-width: 16rem;
+}
