@@ -16,7 +16,10 @@ import (
 )
 
 // There is no login, so the app must not be reachable from other devices.
-const listenAddress = "127.0.0.1:8080"
+const listenHost = "127.0.0.1"
+
+// DefaultPort is the local HTTP port used when -port is omitted.
+const DefaultPort = 8080
 
 const shutdownTimeout = 10 * time.Second
 
@@ -25,29 +28,45 @@ type App struct {
 	db *sql.DB
 }
 
-// Run opens the database at dbPath, or at the default location if dbPath is empty, and
-// serves until an interrupt or SIGTERM. It returns nil after a clean shutdown
-// or the error that prevented startup, serving or shutdown.
-func Run(dbPath string) error {
-	dbPath, err := locateDB(dbPath)
+// Run serves rabbit on the local port using dbPath or the default database if
+// empty. It returns nil after a clean interrupt or SIGTERM, or a startup,
+// serving or shutdown error.
+func Run(dbPath string, port int) error {
+	app, listener, err := start(dbPath, port)
 	if err != nil {
 		return err
 	}
-	conn, err := openDB(dbPath)
-	if err != nil {
-		return fmt.Errorf("open database %s: %w", dbPath, err)
-	}
-	defer conn.Close()
-	app := &App{db: conn}
+	defer app.db.Close()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	listener, err := net.Listen("tcp", listenAddress)
-	if err != nil {
-		return err
-	}
-	log.Println("Server running on http://" + listenAddress)
+	log.Printf("Server running on http://%s", listener.Addr())
 	return serve(ctx, &http.Server{Handler: app.newHandler()}, listener, shutdownTimeout)
+}
+
+// start reserves port on loopback before opening dbPath (empty selects the
+// default). It returns the app and listener for the caller to close, or an error.
+func start(dbPath string, port int) (*App, net.Listener, error) {
+	if port < 1 || port > 65535 {
+		return nil, nil, fmt.Errorf("invalid port %d: choose a port from 1 to 65535", port)
+	}
+	// Keep this listener through startup so another process cannot claim the
+	// port between a successful check and a database migration.
+	listener, err := net.Listen("tcp", fmt.Sprintf("%s:%d", listenHost, port))
+	if err != nil {
+		return nil, nil, fmt.Errorf("%w (use -port to choose another port)", err)
+	}
+	dbPath, err = locateDB(dbPath)
+	if err != nil {
+		_ = listener.Close()
+		return nil, nil, err
+	}
+	conn, err := openDB(dbPath)
+	if err != nil {
+		_ = listener.Close()
+		return nil, nil, fmt.Errorf("open database %s: %w", dbPath, err)
+	}
+	return &App{db: conn}, listener, nil
 }
 
 // serve runs server on listener until ctx is canceled or serving fails. It waits

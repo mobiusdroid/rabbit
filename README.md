@@ -46,8 +46,15 @@ Press **Ctrl+C** in the terminal to stop rabbit. Closing the browser tab leaves
 the server running.
 
 > **Using a release?** Check the [changelog](CHANGELOG.md) for your version.
-> Automatic migration backups and the 10-second grace period for pending
+> The `-port` flag, automatic migration backups and the 10-second grace period for pending
 > requests on shutdown are in the source tree and weren't part of v0.2.0.
+
+### Choose a different port
+
+If port 8080 is busy, run `./rabbit -port 9090` or `.\rabbit.exe -port 9090` in PowerShell
+and open [http://127.0.0.1:9090](http://127.0.0.1:9090). Use a port from 1 to
+65535. You can combine `-port` with `-db`. If rabbit can't reserve the port,
+it exits before touching your database or backup.
 
 ## Privacy and storage
 

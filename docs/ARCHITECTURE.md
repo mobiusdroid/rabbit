@@ -65,16 +65,17 @@ reviewed manually.
 flowchart TD
     main["main()"] --> Run["Run()"]
     Run --> serve["serve()"]
-    Run --> locateDB["locateDB()"]
+    Run --> start["start()"]
+    start --> locateDB["locateDB()"]
     locateDB --> defaultDBPath["defaultDBPath()"]
-    Run --> openDB["openDB()"]
+    start --> openDB["openDB()"]
     openDB --> initializeDB["initializeDB()"]
     initializeDB --> needsMigration["needsMigration()"]
     initializeDB --> backupDatabase["backupDatabase()"]
     initializeDB --> migrateMoney["migrateMoney()"]
     initializeDB & migrateMoney & needsMigration --> tableColumns["tableColumns()"]
     initializeDB --> ensureDefaultCategory["ensureDefaultCategory()"]
-    Run -- "creates App with the open database pool" --> newHandler["App.newHandler()"]
+    Run --> newHandler["App.newHandler()"]
     newHandler --> addSecurityHeaders["addSecurityHeaders()"]
     newHandler --> allowLocalhostOnly["allowLocalhostOnly()"]
     newHandler --> refuseUploads["refuseUploads()"]
@@ -165,8 +166,14 @@ flowchart TD
 
 ## Application state
 
-`Run()` opens the SQLite pool, passes it to one `App`, and closes the pool when
-the server exits. Each route that needs data is bound to that instance. Database
+`Run()` calls `start()` to bind `127.0.0.1` on the requested port (default 8080)
+before looking up or opening the database. A port conflict cannot trigger
+database creation, backup or migration. If database initialization fails,
+`start()` releases the port. Otherwise it returns the bound listener and an
+`App` with the SQLite pool. `Run()` passes that listener to `serve()` and closes
+the pool when the server exits.
+
+Each route that needs data is bound to that instance. Database
 queries, transactions and page rendering use the same pool. Middleware, static
 files and chart calculations have no database dependency.
 

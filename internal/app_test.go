@@ -1,25 +1,108 @@
 package internal
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
 
-// TestServerIsLocalOnly checks the server cannot be reached from other devices.
+// TestServerIsLocalOnly checks the default port and the binding of a custom port.
 func TestServerIsLocalOnly(t *testing.T) {
-	host, _, err := net.SplitHostPort(listenAddress)
+	if DefaultPort != 8080 {
+		t.Fatalf("default port changed to %d", DefaultPort)
+	}
+	port := availablePort(t)
+	app, listener, err := start(filepath.Join(t.TempDir(), "test.db"), port)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !net.ParseIP(host).IsLoopback() {
-		t.Errorf("listening on %q, want a loopback address", host)
+	defer app.db.Close()
+	defer func() { _ = listener.Close() }()
+	addr := listener.Addr().(*net.TCPAddr)
+	if !addr.IP.IsLoopback() || addr.Port != port {
+		t.Errorf("listening on %s, want loopback port %d", addr, port)
+	}
+}
+
+// availablePort returns a free loopback port for startup tests, failing t on errors.
+func availablePort(t *testing.T) int {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := listener.Addr().(*net.TCPAddr).Port
+	if err := listener.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return port
+}
+
+// TestBusyPortLeavesDatabaseUntouched checks a second launch cannot migrate a
+// legacy database or replace its previous backup when the port is occupied.
+func TestBusyPortLeavesDatabaseUntouched(t *testing.T) {
+	busy, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = busy.Close() }()
+	path := legacyDatabase(t)
+	backup := path + ".pre-migration.bak"
+	if err := os.WriteFile(backup, []byte("previous backup"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = start(path, busy.Addr().(*net.TCPAddr).Port)
+	if err == nil || !strings.Contains(err.Error(), "-port") {
+		t.Fatalf("expected port conflict with recovery hint, got %v", err)
+	}
+	if after, err := os.ReadFile(path); err != nil || !bytes.Equal(before, after) {
+		t.Errorf("database changed after bind failure: %v", err)
+	}
+	if data, err := os.ReadFile(backup); err != nil || string(data) != "previous backup" {
+		t.Errorf("backup changed after bind failure: %v", err)
+	}
+}
+
+// TestInvalidPort checks unsupported ports fail before creating a database.
+func TestInvalidPort(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "unused.db")
+	for _, port := range []int{-1, 0, 65536} {
+		if _, _, err := start(path, port); err == nil || !strings.Contains(err.Error(), "invalid port") {
+			t.Errorf("port %d: %v", port, err)
+		}
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Errorf("unexpected database after invalid port: %v", err)
+	}
+}
+
+// TestDatabaseFailureReleasesPort checks a failed open leaves the port available for a retry.
+func TestDatabaseFailureReleasesPort(t *testing.T) {
+	port := availablePort(t)
+	dir := t.TempDir()
+	if _, _, err := start(dir, port); err == nil || !strings.Contains(err.Error(), "open database") {
+		t.Fatalf("expected database error, got %v", err)
+	}
+	app, listener, err := start(filepath.Join(dir, "retry.db"), port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.db.Close()
+	if err := listener.Close(); err != nil {
+		t.Fatal(err)
 	}
 }
 

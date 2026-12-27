@@ -10,6 +10,8 @@ go run . -db expenses.db
 ```
 
 It serves on <http://127.0.0.1:8080> and only accepts connections from this machine.
+To use another port, run `go run . -db expenses.db -port 9090` and open the URL
+printed at startup.
 
 `-db expenses.db` keeps the development data in the project directory, where git ignores it.
 The file is created if missing. Without `-db`, the app opens your real database in your

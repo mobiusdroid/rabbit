@@ -8,6 +8,7 @@ All notable changes to rabbit are listed here. The format follows
 
 ### Added
 
+- Choose the local HTTP port with `-port`. The default is still 8080.
 - Benchmark page rendering, expense queries and writes with up to 12,000 expenses.
 - Allow active requests up to 10 seconds to finish when stopping rabbit with
   Ctrl+C or SIGTERM.
@@ -25,6 +26,8 @@ All notable changes to rabbit are listed here. The format follows
 
 ### Fixed
 
+- Reserve the port before opening SQLite so a port conflict leaves the database
+  and its pre-migration backup untouched.
 - Open expenses with fractional timestamps in the editor without leaving the
   date blank. Saving an edit drops the fraction and keeps whole seconds.
 - Preserve seconds when editing expenses and allow timestamps through the last
