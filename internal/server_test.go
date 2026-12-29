@@ -36,15 +36,15 @@ func TestServerErrors(t *testing.T) {
 	logged := captureLogs(t)
 	for _, tc := range []struct{ path, operation string }{
 		{"/", "begin page snapshot"},
-		{"/add-category", "add category"},
-		{"/edit-category", "edit category"},
+		{"/add-category", "save category"},
+		{"/edit-category", "save category"},
 		{"/delete-category", "delete category"},
-		{"/add-expense-item", "validate new expense"},
-		{"/edit-expense-item", "validate edited expense"},
+		{"/add-expense-item", "validate expense"},
+		{"/edit-expense-item", "validate expense"},
 		{"/delete-expense-item", "delete expense"},
 		{"/set-budget", "save budget"},
 	} {
-		t.Run(tc.operation, func(t *testing.T) {
+		t.Run(tc.path, func(t *testing.T) {
 			logged.Reset()
 			values := url.Values{
 				"id": {"2"}, "name": {"private-form-value"}, "category_id": {"2"},

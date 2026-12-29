@@ -155,16 +155,15 @@ func routeMethods(t *testing.T, fn *ast.FuncDecl) []string {
 		if !ok {
 			continue
 		}
-		cond, ok := branch.Cond.(*ast.BinaryExpr)
-		if !ok || cond.Op != token.NEQ || !strings.HasSuffix(types.ExprString(cond.X), ".Method") || types.ExprString(cond.Y) != "http.MethodPost" {
-			continue
-		}
-		for call := range ast.Preorder(branch.Body) {
-			if c, ok := call.(*ast.CallExpr); ok && types.ExprString(c.Fun) == "http.Redirect" {
+		if guard, ok := branch.Cond.(*ast.UnaryExpr); ok && guard.Op == token.NOT {
+			if call, ok := guard.X.(*ast.CallExpr); ok && types.ExprString(call.Fun) == "parsePostForm" {
 				return []string{"POST"}
 			}
 		}
-		return []string{"GET", "POST"}
+		cond, ok := branch.Cond.(*ast.BinaryExpr)
+		if ok && cond.Op == token.NEQ && strings.HasSuffix(types.ExprString(cond.X), ".Method") && types.ExprString(cond.Y) == "http.MethodPost" {
+			return []string{"GET", "POST"}
+		}
 	}
 	for node := range ast.Preorder(fn.Body) {
 		if field, ok := node.(*ast.SelectorExpr); ok && field.Sel.Name == "Method" {

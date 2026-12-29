@@ -107,13 +107,17 @@ flowchart TD
     deleteExpense --> deleteExpenseItemHandler["App.deleteExpenseItemHandler()"]
     setBudget --> setBudgetHandler["App.setBudgetHandler()"]
 
-    addCategoryHandler & editCategoryHandler & deleteCategoryHandler & addExpenseItemHandler & editExpenseItemHandler & deleteExpenseItemHandler & setBudgetHandler --> parsePostForm["parsePostForm()"]
+    addCategoryHandler & deleteCategoryHandler & addExpenseItemHandler & deleteExpenseItemHandler & setBudgetHandler --> parsePostForm["parsePostForm()"]
+    editCategoryHandler & editExpenseItemHandler --> parseEditForm["parseEditForm()"]
+    parsePostForm & parseEditForm --> parseForm["parseForm()"]
     renderHome --> loadCategoryForm["loadCategoryForm()"]
     deleteCategoryHandler --> deleteCategory["App.deleteCategory()"]
-    addCategoryHandler & editCategoryHandler --> newCategoryForm["newCategoryForm()"]
-    addCategoryHandler & editCategoryHandler & addExpenseItemHandler --> isUniqueViolation["isUniqueViolation()"]
-    addExpenseItemHandler & editExpenseItemHandler --> newExpenseForm["App.newExpenseForm()"]
-    addExpenseItemHandler & editExpenseItemHandler --> isForeignKeyViolation["isForeignKeyViolation()"]
+    addCategoryHandler & editCategoryHandler --> saveCategory["App.saveCategory()"]
+    addExpenseItemHandler & editExpenseItemHandler --> saveExpense["App.saveExpense()"]
+    saveCategory --> newCategoryForm["newCategoryForm()"]
+    saveCategory & saveExpense --> isUniqueViolation["isUniqueViolation()"]
+    saveExpense --> newExpenseForm["App.newExpenseForm()"]
+    saveExpense --> isForeignKeyViolation["isForeignKeyViolation()"]
     renderHome --> loadExpenseForm["loadExpenseForm()"]
     newCategoryForm & newExpenseForm --> validateText["validateText()"]
     newExpenseForm --> validateTimestamp["validateTimestamp()"]
@@ -123,11 +127,11 @@ flowchart TD
     homeHandler --> renderHome["App.renderHome()"]
     editExpenseItemHandler -- "row as form" --> renderHome
     editCategoryHandler -- "heading as form" --> renderHome
-    addCategoryHandler & editCategoryHandler & addExpenseItemHandler & editExpenseItemHandler & setBudgetHandler -- "invalid input (422)" --> renderHome
-    renderHome & addCategoryHandler & editCategoryHandler & deleteCategoryHandler & addExpenseItemHandler & editExpenseItemHandler & deleteExpenseItemHandler & setBudgetHandler -- "unexpected failure (500)" --> serverError["serverError()"]
+    saveCategory & saveExpense & setBudgetHandler -- "invalid input (422)" --> renderHome
+    renderHome & saveCategory & deleteCategoryHandler & saveExpense & deleteExpenseItemHandler & setBudgetHandler -- "unexpected failure (500)" --> serverError["serverError()"]
     renderHome --> loadCategoriesWithItems["loadCategoriesWithItems()"]
-    homeHandler & addCategoryHandler & editCategoryHandler & addExpenseItemHandler & editExpenseItemHandler & setBudgetHandler --> selectMonth["selectMonth()"]
-    addCategoryHandler & editCategoryHandler & deleteCategoryHandler & addExpenseItemHandler & editExpenseItemHandler & deleteExpenseItemHandler & setBudgetHandler --> homeURL["homeURL()"]
+    homeHandler & editCategoryHandler & editExpenseItemHandler & saveCategory & saveExpense & setBudgetHandler --> selectMonth["selectMonth()"]
+    saveCategory & deleteCategoryHandler & saveExpense & deleteExpenseItemHandler & setBudgetHandler --> homeURL["homeURL()"]
     homeURL --> selectMonth
     renderHome --> loadHistory["loadHistory()"]
     renderHome --> newHistoryChart["newHistoryChart()"]
@@ -158,9 +162,9 @@ flowchart TD
 
     initializeDB & loadCategoriesWithItems & loadCategoryTrends --> categories[("table categories")]
     initializeDB & loadCategoriesWithItems & loadCategoryTrends --> expenseItems[("table expense_items")]
-    addCategoryHandler & editCategoryHandler & loadCategoryForm & deleteCategory & ensureDefaultCategory & newExpenseForm --> categories
+    saveCategory & loadCategoryForm & deleteCategory & ensureDefaultCategory & newExpenseForm --> categories
     deleteCategory -- "moves to default category" --> expenseItems
-    addExpenseItemHandler & editExpenseItemHandler & deleteExpenseItemHandler & setBudgetHandler --> execAndUpdateBalances["App.execAndUpdateBalances()"]
+    saveExpense & deleteExpenseItemHandler & setBudgetHandler --> execAndUpdateBalances["App.execAndUpdateBalances()"]
     loadExpenseForm & execAndUpdateBalances & migrateMoney --> expenseItems
     initializeDB & loadHistory & execAndUpdateBalances & migrateMoney --> monthlyBudget[("table monthly_budget")]
 

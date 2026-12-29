@@ -47,3 +47,15 @@ func TestDeleteIgnoresGet(t *testing.T) {
 		t.Errorf("got %d expense items, want 1", n)
 	}
 }
+
+// TestWriteRoutesRedirect checks that opening a submission URL returns home.
+func TestWriteRoutesRedirect(t *testing.T) {
+	handler := newTestApp(t).newHandler()
+	for _, path := range []string{"/add-category", "/delete-category", "/add-expense-item", "/delete-expense-item", "/set-budget"} {
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "http://localhost"+path, nil))
+		if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/" {
+			t.Errorf("%s returned %d to %q, want 303 to /", path, w.Code, w.Header().Get("Location"))
+		}
+	}
+}

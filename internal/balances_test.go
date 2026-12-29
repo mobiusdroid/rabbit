@@ -148,7 +148,7 @@ func TestBalanceMoveRollback(t *testing.T) {
 	if w.Code != http.StatusInternalServerError || strings.Contains(w.Body.String(), "failed balance") {
 		t.Fatalf("unexpected response: %d %q", w.Code, w.Body.String())
 	}
-	if !strings.Contains(logged.String(), "edit expense") || !strings.Contains(logged.String(), "failed balance") {
+	if !strings.Contains(logged.String(), "save expense") || !strings.Contains(logged.String(), "failed balance") {
 		t.Errorf("missing balance failure in log: %q", logged.String())
 	}
 	form, err := loadExpenseForm(app.db, 1)

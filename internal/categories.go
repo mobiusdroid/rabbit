@@ -57,31 +57,10 @@ func loadCategoryForm(db dbReader, id int) (CategoryForm, error) {
 // addCategoryHandler saves the category submitted in r and redirects home
 // through w. Invalid input redisplays the form with errors instead.
 func (app *App) addCategoryHandler(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Redirect(w, r, "/", http.StatusSeeOther)
-		return
-	}
 	if !parsePostForm(w, r) {
 		return
 	}
-	month, _ := selectMonth(r.FormValue("month"))
-
-	form := newCategoryForm(r)
-	if len(form.Errors) == 0 {
-		_, err := app.db.Exec("INSERT INTO categories (name, description) VALUES (?, ?)", form.Name, form.Description)
-		if isUniqueViolation(err) {
-			form.Errors["name"] = "A category with this name already exists."
-		} else if err != nil {
-			serverError(w, "add category", err)
-			return
-		}
-	}
-	if len(form.Errors) > 0 {
-		app.renderHome(w, r, http.StatusUnprocessableEntity, HomePage{Month: month, CategoryForm: form})
-		return
-	}
-
-	http.Redirect(w, r, homeURL(r.FormValue("month")), http.StatusSeeOther)
+	app.saveCategory(w, r, 0)
 }
 
 // editCategoryHandler edits the category whose ID is given in r. A GET writes the
@@ -89,47 +68,54 @@ func (app *App) addCategoryHandler(w http.ResponseWriter, r *http.Request) {
 // submitted changes and redirects home. Invalid input redisplays the form with
 // errors, a non-numeric ID gets status 400, and an unknown one 404.
 func (app *App) editCategoryHandler(w http.ResponseWriter, r *http.Request) {
-	if !parsePostForm(w, r) {
-		return
-	}
-	month, _ := selectMonth(r.FormValue("month"))
-	id, err := strconv.Atoi(r.FormValue("id"))
-	if err != nil {
-		http.Error(w, "Invalid category", http.StatusBadRequest)
-		return
-	}
-
+	id := parseEditForm(w, r, "Category")
 	if id == 0 {
-		http.Error(w, "Category not found", http.StatusNotFound)
 		return
 	}
 	if r.Method != http.MethodPost {
+		month, _ := selectMonth(r.FormValue("month"))
 		app.renderHome(w, r, http.StatusOK, HomePage{Month: month, CategoryEditForm: CategoryForm{ID: id}})
 		return
 	}
+	app.saveCategory(w, r, id)
+}
 
+// saveCategory validates the parsed form in r and writes a redirect or errors to w.
+// An ID of zero creates a category. Other IDs update the existing category.
+func (app *App) saveCategory(w http.ResponseWriter, r *http.Request, id int) {
 	form := newCategoryForm(r)
 	form.ID = id
 	if len(form.Errors) == 0 {
-		err := app.db.QueryRow("UPDATE categories SET name = ?, description = ? WHERE id = ? RETURNING id",
-			form.Name, form.Description, id).Scan(&form.ID)
-		if errors.Is(err, sql.ErrNoRows) {
+		var err error
+		if id == 0 {
+			_, err = app.db.Exec("INSERT INTO categories (name, description) VALUES (?, ?)", form.Name, form.Description)
+		} else {
+			err = app.db.QueryRow("UPDATE categories SET name = ?, description = ? WHERE id = ? RETURNING id",
+				form.Name, form.Description, id).Scan(&form.ID)
+		}
+		switch {
+		case err == nil:
+			http.Redirect(w, r, homeURL(r.FormValue("month")), http.StatusSeeOther)
+			return
+		case errors.Is(err, sql.ErrNoRows):
 			http.Error(w, "Category not found", http.StatusNotFound)
 			return
-		}
-		if isUniqueViolation(err) {
+		case isUniqueViolation(err):
 			form.Errors["name"] = "A category with this name already exists."
-		} else if err != nil {
-			serverError(w, "edit category", err)
+		default:
+			serverError(w, "save category", err)
 			return
 		}
 	}
-	if len(form.Errors) > 0 {
-		app.renderHome(w, r, http.StatusUnprocessableEntity, HomePage{Month: month, CategoryEditForm: form})
-		return
-	}
 
-	http.Redirect(w, r, homeURL(r.FormValue("month")), http.StatusSeeOther)
+	month, _ := selectMonth(r.FormValue("month"))
+	page := HomePage{Month: month}
+	if id == 0 {
+		page.CategoryForm = form
+	} else {
+		page.CategoryEditForm = form
+	}
+	app.renderHome(w, r, http.StatusUnprocessableEntity, page)
 }
 
 // deleteCategory moves every expense item of category id to the default category
@@ -162,10 +148,6 @@ func (app *App) deleteCategory(id int) error {
 // its expense items, and redirects home through w. A non-numeric ID or that of the
 // default category is answered with status 400.
 func (app *App) deleteCategoryHandler(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Redirect(w, r, "/", http.StatusSeeOther)
-		return
-	}
 	if !parsePostForm(w, r) {
 		return
 	}

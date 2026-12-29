@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -20,10 +21,37 @@ const (
 // FormErrors maps a form field name to the message shown beside that field.
 type FormErrors map[string]string
 
-// parsePostForm reads the size-limited form body of r and returns true on
+// parsePostForm redirects non-POST requests to home through w and returns
+// true only when r contains a successfully parsed POST form.
+func parsePostForm(w http.ResponseWriter, r *http.Request) bool {
+	if r.Method != http.MethodPost {
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return false
+	}
+	return parseForm(w, r)
+}
+
+// parseEditForm returns the nonzero ID from r or writes an error to w and
+// returns zero. The item label identifies the record in error messages.
+func parseEditForm(w http.ResponseWriter, r *http.Request, item string) int {
+	if !parseForm(w, r) {
+		return 0
+	}
+	id, err := strconv.Atoi(r.FormValue("id"))
+	if err != nil {
+		http.Error(w, "Invalid "+strings.ToLower(item), http.StatusBadRequest)
+		return 0
+	}
+	if id == 0 {
+		http.Error(w, item+" not found", http.StatusNotFound)
+	}
+	return id
+}
+
+// parseForm reads the size-limited form body of r and returns true on
 // success. If the body is malformed or too large, it writes an error response
 // to w and returns false.
-func parsePostForm(w http.ResponseWriter, r *http.Request) bool {
+func parseForm(w http.ResponseWriter, r *http.Request) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
 	err := r.ParseForm()
 	if err == nil {

@@ -95,41 +95,10 @@ func loadExpenseForm(db dbReader, id int) (ExpenseForm, error) {
 // through w to the month it is dated in, so the new item is visible. Invalid input
 // redisplays the form with errors instead.
 func (app *App) addExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Redirect(w, r, "/", http.StatusSeeOther)
-		return
-	}
 	if !parsePostForm(w, r) {
 		return
 	}
-	month, _ := selectMonth(r.FormValue("month"))
-
-	form, amount, err := app.newExpenseForm(r)
-	if err != nil {
-		serverError(w, "validate new expense", err)
-		return
-	}
-	if len(form.Errors) == 0 {
-		// Older forms have no submission ID. NULL lets them save independently.
-		err = app.execAndUpdateBalances(nil, form.Timestamp[:len("2006-01")],
-			`INSERT INTO expense_items (name, description, timestamp, amount_cents, category_id, submission_id)
-			VALUES (?, ?, ?, ?, ?, NULLIF(?, ''))`,
-			form.Name, form.Description, form.Timestamp, amount, form.CategoryID, r.PostFormValue("submission_id"))
-		if isUniqueViolation(err) {
-			form.Errors["submission_id"] = "This form was already used. Check your expenses before saving another copy."
-		} else if isForeignKeyViolation(err) {
-			form.Errors["category_id"] = "Choose an existing category."
-		} else if err != nil {
-			serverError(w, "add expense", err)
-			return
-		}
-	}
-	if len(form.Errors) > 0 {
-		app.renderHome(w, r, http.StatusUnprocessableEntity, HomePage{Month: month, ExpenseForm: form})
-		return
-	}
-
-	http.Redirect(w, r, homeURL(form.Timestamp[:len("2006-01")]), http.StatusSeeOther)
+	app.saveExpense(w, r, 0)
 }
 
 // editExpenseItemHandler edits the expense item whose ID is given in r. A GET
@@ -137,61 +106,73 @@ func (app *App) addExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
 // submitted changes and redirects home. Invalid input redisplays the form with
 // errors, a non-numeric ID gets status 400, and an unknown one 404.
 func (app *App) editExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
-	if !parsePostForm(w, r) {
-		return
-	}
-	month, _ := selectMonth(r.FormValue("month"))
-	id, err := strconv.Atoi(r.FormValue("id"))
-	if err != nil {
-		http.Error(w, "Invalid expense item", http.StatusBadRequest)
-		return
-	}
-
+	id := parseEditForm(w, r, "Expense item")
 	if id == 0 {
-		http.Error(w, "Expense item not found", http.StatusNotFound)
 		return
 	}
 	if r.Method != http.MethodPost {
+		month, _ := selectMonth(r.FormValue("month"))
 		app.renderHome(w, r, http.StatusOK, HomePage{Month: month, EditForm: ExpenseForm{ID: id}})
 		return
 	}
+	app.saveExpense(w, r, id)
+}
 
+// saveExpense validates the parsed form in r and writes a redirect or errors to w.
+// An ID of zero creates an expense. Other IDs update the existing expense.
+func (app *App) saveExpense(w http.ResponseWriter, r *http.Request, id int) {
 	form, amount, err := app.newExpenseForm(r)
 	if err != nil {
-		serverError(w, "validate edited expense", err)
+		serverError(w, "validate expense", err)
 		return
 	}
 	form.ID = id
 	if len(form.Errors) == 0 {
-		err = app.execAndUpdateBalances(&id, form.Timestamp[:len("2006-01")],
-			"UPDATE expense_items SET name = ?, description = ?, timestamp = ?, amount_cents = ?, category_id = ? WHERE id = ?",
-			form.Name, form.Description, form.Timestamp, amount, form.CategoryID, id)
-		if errors.Is(err, sql.ErrNoRows) {
+		month := form.Timestamp[:len("2006-01")]
+		if id == 0 {
+			// Older forms have no submission ID. NULL lets them save independently.
+			err = app.execAndUpdateBalances(nil, month,
+				`INSERT INTO expense_items (name, description, timestamp, amount_cents, category_id, submission_id)
+				VALUES (?, ?, ?, ?, ?, NULLIF(?, ''))`,
+				form.Name, form.Description, form.Timestamp, amount, form.CategoryID, r.PostFormValue("submission_id"))
+		} else {
+			err = app.execAndUpdateBalances(&id, month,
+				"UPDATE expense_items SET name = ?, description = ?, timestamp = ?, amount_cents = ?, category_id = ? WHERE id = ?",
+				form.Name, form.Description, form.Timestamp, amount, form.CategoryID, id)
+		}
+		switch {
+		case err == nil:
+			if id != 0 {
+				month = r.FormValue("month")
+			}
+			http.Redirect(w, r, homeURL(month), http.StatusSeeOther)
+			return
+		case errors.Is(err, sql.ErrNoRows):
 			http.Error(w, "Expense item not found", http.StatusNotFound)
 			return
-		}
-		if isForeignKeyViolation(err) {
+		case id == 0 && isUniqueViolation(err):
+			form.Errors["submission_id"] = "This form was already used. Check your expenses before saving another copy."
+		case isForeignKeyViolation(err):
 			form.Errors["category_id"] = "Choose an existing category."
-		} else if err != nil {
-			serverError(w, "edit expense", err)
+		default:
+			serverError(w, "save expense", err)
 			return
 		}
 	}
-	if len(form.Errors) > 0 {
-		app.renderHome(w, r, http.StatusUnprocessableEntity, HomePage{Month: month, EditForm: form})
-		return
-	}
 
-	http.Redirect(w, r, homeURL(r.FormValue("month")), http.StatusSeeOther)
+	month, _ := selectMonth(r.FormValue("month"))
+	page := HomePage{Month: month}
+	if id == 0 {
+		page.ExpenseForm = form
+	} else {
+		page.EditForm = form
+	}
+	app.renderHome(w, r, http.StatusUnprocessableEntity, page)
 }
 
 // deleteExpenseItemHandler deletes the expense item whose ID is submitted in r
 // and redirects home through w. A non-numeric ID is answered with status 400.
 func (app *App) deleteExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Redirect(w, r, "/", http.StatusSeeOther)
-		return
-	}
 	if !parsePostForm(w, r) {
 		return
 	}

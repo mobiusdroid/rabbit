@@ -16,10 +16,6 @@ type BudgetForm struct {
 // invalid amount redisplays the form with errors instead, and a month that cannot
 // be viewed is answered with status 400.
 func (app *App) setBudgetHandler(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Redirect(w, r, "/", http.StatusSeeOther)
-		return
-	}
 	if !parsePostForm(w, r) {
 		return
 	}
