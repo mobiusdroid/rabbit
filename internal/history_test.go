@@ -36,20 +36,16 @@ func TestLoadHistory(t *testing.T) {
 // TestHistoryIsShown checks the chart appears on the page once there is data.
 func TestHistoryIsShown(t *testing.T) {
 	app := newTestApp(t)
-	if home := app.getHome(); !strings.Contains(home, "Nothing to show yet") || strings.Contains(home, `class="plot"`) {
+	if home := app.getHome(t); !strings.Contains(home, "Nothing to show yet") || strings.Contains(home, `class="plot"`) {
 		t.Error("empty page should show a message instead of the chart")
 	}
 	app.addExpense(t, currentMonth(), "Gum", "30", 1)
-	if home := app.getHome(); !strings.Contains(home, `<path class="no-budget"`) || strings.Contains(home, `class="budget-line"`) {
+	if home := app.getHome(t); !strings.Contains(home, `<path class="no-budget"`) || strings.Contains(home, `class="budget-line"`) {
 		t.Error("a month without a budget should have a gray bar and no budget line")
 	} else if !strings.Contains(strings.Join(strings.Fields(home), " "), "<td>None</td> <td>$30.00</td> <td>–</td> <td>–</td>") {
 		t.Error("a month without a budget should show a dash as its deficit")
 	}
 	app.setBudget(t, currentMonth(), "20")
-	home := app.getHome()
-	for _, want := range []string{`<path class="spent"`, `<path class="over"`, `class="budget-line"`, `<i class="over"></i>Deficit</span> <span>$10.00</span>`, "<td>$10.00</td>"} {
-		if !strings.Contains(home, want) {
-			t.Errorf("page is missing %s", want)
-		}
-	}
+	assertContains(t, app.getHome(t), `<path class="spent"`, `<path class="over"`, `class="budget-line"`,
+		`<i class="over"></i>Deficit</span> <span>$10.00</span>`, "<td>$10.00</td>")
 }

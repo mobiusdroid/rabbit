@@ -59,12 +59,7 @@ func TestCentBalances(t *testing.T) {
 	if last.Budget != 30 || last.Spent != 31 || last.Deficit != 1 {
 		t.Errorf("unexpected history: %+v", last)
 	}
-	home := app.getHome()
-	for _, want := range []string{"$0.31</strong> of $0.30 budget", "$0.01 over budget", "$0.29</td>", "$0.31</span>"} {
-		if !strings.Contains(home, want) {
-			t.Errorf("missing %s", want)
-		}
-	}
+	assertContains(t, app.getHome(t), "$0.31</strong> of $0.30 budget", "$0.01 over budget", "$0.29</td>", "$0.31</span>")
 }
 
 // TestCentConstraints checks SQLite rejects non-integer cents and out-of-range entries.

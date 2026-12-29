@@ -106,16 +106,16 @@ func TestLimitTrendsEightActive(t *testing.T) {
 // TestCategoryTrendIsShown checks the chart appears on the page without a budget.
 func TestCategoryTrendIsShown(t *testing.T) {
 	app := newTestApp(t)
-	if strings.Contains(app.getHome(), `class="trend-end"`) {
+	if strings.Contains(app.getHome(t), `class="trend-end"`) {
 		t.Error("empty page should not show any lines")
 	}
 	app.addExpense(t, currentMonth(), "Gum", "30", 2)
-	home := app.getHome()
-	for _, want := range []string{`<i class="series-key series-1"></i>Food`, `<i class="series-key series-1"></i>Food</span> <span>$30.00</span>`} {
-		if !strings.Contains(home, want) {
-			t.Errorf("page is missing %s", want)
-		}
-	}
+	home := app.getHome(t)
+	_, section, _ := strings.Cut(home, `id="category-history"`)
+	legend, chart, _ := strings.Cut(section, `class="chart"`)
+	const food = `<i class="series-key series-1"></i>Food</span>`
+	assertContains(t, legend, food)
+	assertContains(t, chart, food+" <span>$30.00</span>")
 	if n := strings.Count(home, `class="trend-end"`); n != 1 {
 		t.Errorf("got %d lines, want 1", n)
 	}

@@ -73,13 +73,7 @@ func TestSavedExpenseIsShown(t *testing.T) {
 	mustPost(t, app.addExpenseItemHandler, url.Values{
 		"name": {"Lunch"}, "timestamp": {now.Format("2006-01-02T15:04")}, "amount": {".5"}, "category_id": {"1"},
 	})
-	w := httptest.NewRecorder()
-	app.homeHandler(w, httptest.NewRequest(http.MethodGet, "/", nil))
-	for _, want := range []string{"Lunch", "$0.50", now.Format("Jan 2, 2006 @ 3:04 PM")} {
-		if !strings.Contains(w.Body.String(), want) {
-			t.Errorf("page is missing %q", want)
-		}
-	}
+	assertContains(t, app.getHome(t), "Lunch", "$0.50", now.Format("Jan 2, 2006 @ 3:04 PM"))
 }
 
 // TestDeleteExpenseItem checks only the requested item is deleted.
@@ -105,7 +99,7 @@ func TestDeleteExpenseItem(t *testing.T) {
 			if n := app.countRows(t, "expense_items"); n != tc.wantRows {
 				t.Errorf("got %d expense items, want %d", n, tc.wantRows)
 			}
-			if home := app.getHome(); !strings.Contains(home, "Dinner") || strings.Contains(home, "Lunch") != (tc.wantRows == 2) {
+			if home := app.getHome(t); !strings.Contains(home, "Dinner") || strings.Contains(home, "Lunch") != (tc.wantRows == 2) {
 				t.Error("home page does not match the remaining items")
 			}
 		})
@@ -150,16 +144,12 @@ func TestEditFormIsFilledIn(t *testing.T) {
 		if wantStatus != http.StatusOK {
 			continue
 		}
-		for _, want := range []string{
+		assertContains(t, w.Body.String(),
 			`class="editing" id="expense-1"`, `action="/edit-expense-item#expense-1"`, `name="id" value="1"`, `value="Lunch"`,
-			`value="Soup"`, `value="` + timestamp + `"`, `value="5.50"`, `<option value="1" selected>`,
-		} {
-			if !strings.Contains(w.Body.String(), want) {
-				t.Errorf("page is missing %s", want)
-			}
-		}
+			`value="Soup"`, `value="`+timestamp+`"`, `value="5.50"`, `<option value="1" selected>`,
+		)
 	}
-	if home := app.getHome(); strings.Contains(home, `class="editing"`) {
+	if home := app.getHome(t); strings.Contains(home, `class="editing"`) {
 		t.Error("home page shows a row being edited")
 	}
 }
@@ -191,11 +181,7 @@ func TestEditExpenseItem(t *testing.T) {
 				t.Errorf("got status %d, want %d", w.Code, tc.wantStatus)
 			}
 			if tc.wantStatus == http.StatusUnprocessableEntity {
-				for _, want := range []string{`class="editing" id="expense-1"`, `<small id="edit-amount-error">`, `value="-1"`} {
-					if !strings.Contains(w.Body.String(), want) {
-						t.Errorf("page is missing %s", want)
-					}
-				}
+				assertContains(t, w.Body.String(), `class="editing" id="expense-1"`, `<small id="edit-amount-error">`, `value="-1"`)
 			}
 			original := ExpenseForm{ID: 1, Name: "Lunch", Timestamp: month + "-01T00:00", Amount: "5.00", CategoryID: 1}
 			want := original
@@ -290,9 +276,7 @@ func TestLegacyExpenseFractions(t *testing.T) {
 			if err != nil || form.Timestamp != date+tc.input {
 				t.Fatalf("got %q, %v, want %q", form.Timestamp, err, date+tc.input)
 			}
-			if !strings.Contains(app.getHome(), "@ "+tc.display) {
-				t.Errorf("missing displayed time %q", tc.display)
-			}
+			assertContains(t, app.getHome(t), "@ "+tc.display)
 			w := post(app.editExpenseItemHandler, url.Values{
 				"id": {"1"}, "name": {"Lunch"}, "timestamp": {date + tc.stored}, "amount": {"10"}, "category_id": {"2"},
 			})

@@ -32,7 +32,7 @@ func TestPageHasNothingInline(t *testing.T) {
 // exactly once, even when the page has no expenses or chart data.
 func TestHomeSections(t *testing.T) {
 	app := newTestApp(t)
-	page := app.getHome()
+	page := app.getHome(t)
 	for _, marker := range []string{
 		`id="month-form"`, `action="/add-category"`, `action="/set-budget"`,
 		`action="/add-expense-item"`, `id="expense-category"`, `id="expenses"`,

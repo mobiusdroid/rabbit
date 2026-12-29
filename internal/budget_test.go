@@ -35,11 +35,7 @@ func TestInvalidBudgetIsRejected(t *testing.T) {
 	if w.Code != http.StatusUnprocessableEntity {
 		t.Errorf("got status %d, want %d", w.Code, http.StatusUnprocessableEntity)
 	}
-	for _, want := range []string{`value="-5"`, `<small id="budget-amount-error">`, "of $100.00 budget"} {
-		if !strings.Contains(w.Body.String(), want) {
-			t.Errorf("page is missing %s", want)
-		}
-	}
+	assertContains(t, w.Body.String(), `value="-5"`, `<small id="budget-amount-error">`, "of $100.00 budget")
 }
 
 // TestBudgetSummary checks the remaining and overspent amounts on the home page.
@@ -57,9 +53,7 @@ func TestBudgetSummary(t *testing.T) {
 				app.addExpense(t, currentMonth(), "Gum", amount, 1)
 			}
 			app.setBudget(t, currentMonth(), tc.budget)
-			if !strings.Contains(app.getHome(), tc.want) {
-				t.Errorf("page is missing %q", tc.want)
-			}
+			assertContains(t, app.getHome(t), tc.want)
 		})
 	}
 }
@@ -68,7 +62,7 @@ func TestBudgetSummary(t *testing.T) {
 func TestOtherMonthsBudgetIsIgnored(t *testing.T) {
 	app := newTestApp(t)
 	mustExec(t, app.db, "INSERT INTO monthly_budget (month, amount_cents) VALUES ('2000-01', 77700)")
-	if strings.Contains(app.getHome(), "777.00") {
+	if strings.Contains(app.getHome(t), "777.00") {
 		t.Error("page shows another month's budget")
 	}
 }
@@ -94,7 +88,7 @@ func TestMissingBudgetMonth(t *testing.T) {
 		if w := post(app.setBudgetHandler, values); w.Code != http.StatusBadRequest {
 			t.Errorf("got status %d, want 400", w.Code)
 		}
-		if !strings.Contains(app.getHome(), "of $75.00 budget") {
+		if !strings.Contains(app.getHome(t), "of $75.00 budget") {
 			t.Fatal("missing month changed the current budget")
 		}
 	}
@@ -105,19 +99,16 @@ func TestZeroBudget(t *testing.T) {
 	app := newTestApp(t)
 	month := currentMonth()
 	app.addExpense(t, month, "Lunch", "20", 1)
-	if home := app.getHome(); strings.Contains(home, "over budget</strong>") || !strings.Contains(home, "<td>None</td>") ||
+	if home := app.getHome(t); strings.Contains(home, "over budget</strong>") || !strings.Contains(home, "<td>None</td>") ||
 		!strings.Contains(home, "<td>$20.00</td>") {
 		t.Error("unbudgeted spending should appear without a deficit")
 	}
 	app.checkBalance(t, "unset", month, 0, 0)
 	app.setBudget(t, month, "0")
 	app.checkBalance(t, "zero", month, 0, 2000)
-	home := app.getHome()
-	for _, want := range []string{"of $0.00 budget", "$20.00 over budget", `<path class="over"`, "<td>$0.00</td>", "Deficit</span> <span>$20.00</span>"} {
-		if !strings.Contains(home, want) {
-			t.Errorf("missing %q", want)
-		}
-	}
+	home := app.getHome(t)
+	assertContains(t, home, "of $0.00 budget", "$20.00 over budget", `<path class="over"`, "<td>$0.00</td>",
+		"Deficit</span> <span>$20.00</span>")
 	if strings.Contains(home, "<td>None</td>") || strings.Contains(home, `<path class="no-budget"`) {
 		t.Error("explicit zero shown as unset")
 	}
@@ -127,7 +118,5 @@ func TestZeroBudget(t *testing.T) {
 func TestZeroBudgetWithoutSpending(t *testing.T) {
 	app := newTestApp(t)
 	app.setBudget(t, currentMonth(), "0")
-	if home := app.getHome(); !strings.Contains(home, "of $0.00 budget") || !strings.Contains(home, "<td>$0.00</td>") {
-		t.Error("missing zero budget in summary or history")
-	}
+	assertContains(t, app.getHome(t), "of $0.00 budget", "<td>$0.00</td>")
 }

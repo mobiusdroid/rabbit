@@ -297,12 +297,7 @@ func TestConcurrentPageSnapshot(t *testing.T) {
 					t.Errorf("%s missing original amount", id)
 				}
 			}
-			next := reader.getHome()
-			for _, want := range []string{"$56.78", "$80.00", "Renamed"} {
-				if !strings.Contains(next, want) {
-					t.Errorf("next page missing %q", want)
-				}
-			}
+			assertContains(t, reader.getHome(t), "$56.78", "$80.00", "Renamed")
 		})
 	}
 }
@@ -313,7 +308,7 @@ func TestConcurrentExpenseReplay(t *testing.T) {
 	month := currentMonth()
 	values := url.Values{
 		"name": {"Lunch"}, "timestamp": {month + "-01T12:00"}, "category_id": {"2"},
-		"amount": {"12.50"}, "submission_id": {expenseSubmissionID(t, app.getHome())},
+		"amount": {"12.50"}, "submission_id": {expenseSubmissionID(t, app.getHome(t))},
 	}
 	form := submission{"/add-expense-item", values}
 	status := submitTogether(app.newHandler(), form, form)

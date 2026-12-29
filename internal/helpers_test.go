@@ -82,10 +82,24 @@ func (app *App) setBudget(t *testing.T, month, amount string) {
 	mustPost(t, app.setBudgetHandler, url.Values{"month": {month}, "amount": {amount}})
 }
 
-// getHome returns the rendered home page.
-func (app *App) getHome() string {
+// assertContains reports each expected fragment missing from body at the test call site.
+func assertContains(t *testing.T, body string, expected ...string) {
+	t.Helper()
+	for _, fragment := range expected {
+		if !strings.Contains(body, fragment) {
+			t.Errorf("page is missing %q", fragment)
+		}
+	}
+}
+
+// getHome returns the home page body or fails t if the request did not succeed.
+func (app *App) getHome(t *testing.T) string {
+	t.Helper()
 	w := httptest.NewRecorder()
 	app.homeHandler(w, httptest.NewRequest(http.MethodGet, "/", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("GET / returned %d, want 200", w.Code)
+	}
 	return w.Body.String()
 }
 

@@ -95,18 +95,14 @@ func TestPreviousMonthIsShown(t *testing.T) {
 	w := httptest.NewRecorder()
 	app.homeHandler(w, httptest.NewRequest(http.MethodGet, "/?month="+month, nil))
 	body := w.Body.String()
-	for _, want := range []string{
-		"Old lunch", `value="75.00"`, "$45.00 remaining", `<option value="` + month + `" selected>`, `value="` + month + `-01T12:00"`,
-		"Total Expenses for " + start.Format("January 2006"),
-	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("page is missing %s", want)
-		}
-	}
+	assertContains(t, body,
+		"Old lunch", `value="75.00"`, "$45.00 remaining", `<option value="`+month+`" selected>`, `value="`+month+`-01T12:00"`,
+		"Total Expenses for "+start.Format("January 2006"),
+	)
 	if strings.Contains(body, "New lunch") {
 		t.Error("page shows an expense from another month")
 	}
-	if home := app.getHome(); strings.Contains(home, "Old lunch") || !strings.Contains(home, "New lunch") || strings.Contains(home, "-01T12:00") {
+	if home := app.getHome(t); strings.Contains(home, "Old lunch") || !strings.Contains(home, "New lunch") || strings.Contains(home, "-01T12:00") {
 		t.Error("the default page should show the current month, with no date filled in")
 	}
 }

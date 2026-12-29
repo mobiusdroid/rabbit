@@ -95,9 +95,7 @@ func TestDeleteCategory(t *testing.T) {
 		app.setBudget(t, month, "0")
 		app.addExpense(t, month, "Lunch", "5", 2)
 	}
-	if want := "Move 2 expenses from all months to &quot;Other&quot; and delete &quot;Food&quot;?"; !strings.Contains(app.getHome(), want) {
-		t.Errorf("page is missing %s", want)
-	}
+	assertContains(t, app.getHome(t), "Move 2 expenses from all months to &quot;Other&quot; and delete &quot;Food&quot;?")
 
 	if w := post(app.deleteCategoryHandler, url.Values{"id": {"2"}}); w.Code != http.StatusSeeOther {
 		t.Errorf("got status %d, want %d", w.Code, http.StatusSeeOther)
@@ -126,7 +124,7 @@ func TestDeleteCategoryIsRefused(t *testing.T) {
 			t.Errorf("id %q: got %d categories, want 2", id, n)
 		}
 	}
-	if n := strings.Count(app.getHome(), `action="/delete-category"`); n != 1 {
+	if n := strings.Count(app.getHome(t), `action="/delete-category"`); n != 1 {
 		t.Errorf("got %d delete buttons, want 1, for Food only", n)
 	}
 }

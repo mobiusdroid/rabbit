@@ -14,14 +14,10 @@ func TestRejectedInputIsRedisplayed(t *testing.T) {
 	body := post(app.addExpenseItemHandler, url.Values{
 		"name": {`"><script>`}, "timestamp": {earlierMonth() + "-28T12:48"}, "amount": {"-5"}, "category_id": {"1"},
 	}).Body.String()
-	for _, want := range []string{
-		`value="` + earlierMonth() + `-28T12:48"`, `value="-5"`, `<option value="1" selected>`,
+	assertContains(t, body,
+		`value="`+earlierMonth()+`-28T12:48"`, `value="-5"`, `<option value="1" selected>`,
 		`aria-describedby="expense-amount-error"`, `<small id="expense-amount-error">`,
-	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("page is missing %s", want)
-		}
-	}
+	)
 	if strings.Contains(body, "<script>") {
 		t.Error("submitted name was not escaped")
 	}

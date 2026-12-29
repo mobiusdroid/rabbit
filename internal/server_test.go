@@ -11,9 +11,7 @@ import (
 // TestStylesheetIsServed checks the page links to a stylesheet that can be loaded.
 func TestStylesheetIsServed(t *testing.T) {
 	app := newTestApp(t)
-	if !strings.Contains(app.getHome(), `<link rel="stylesheet" href="/static/style.css">`) {
-		t.Error("page does not link to the stylesheet")
-	}
+	assertContains(t, app.getHome(t), `<link rel="stylesheet" href="/static/style.css">`)
 	for path, wantStatus := range map[string]int{"/static/style.css": http.StatusOK, "/static/missing.css": http.StatusNotFound} {
 		w := httptest.NewRecorder()
 		staticHandler(w, httptest.NewRequest(http.MethodGet, path, nil))
