@@ -1,5 +1,5 @@
 /**
- * Fetches url with the supplied options and updates only the affected sections
+ * Fetches url with the supplied options and refreshes the results and category options
  * to preserve scroll position and drafts. Calls fallback if the response is unusable.
  * Returns a promise that resolves when the update or fallback finishes.
  */
@@ -20,17 +20,17 @@ async function updateInPlace(url, options, fallback) {
     if (options.signal?.aborted) {
         return;
     }
-    const sections = ["expenses", "month-total", "history", "category-history"];
-    if (!page?.getElementById("expense-category") || sections.some(id => !page.getElementById(id))) {
+    const results = page?.getElementById("results");
+    const categoryOptions = page?.getElementById("expense-category")?.options;
+    const sections = document.querySelectorAll("#results > section[id]");
+    if (!results || !categoryOptions || [...sections].some(({ id }) => !results.querySelector(`#${id}`))) {
         return fallback();
     }
-    for (const id of sections) {
-        document.getElementById(id).replaceWith(page.getElementById(id));
-    }
+    document.getElementById("results").replaceWith(results);
     // Only the options, so a renamed category shows up without losing the choice made here.
     const select = document.getElementById("expense-category");
     const chosen = select.value;
-    select.replaceChildren(...page.getElementById("expense-category").options);
+    select.replaceChildren(...categoryOptions);
     select.value = chosen;
     const row = document.querySelector(new URL(url, location.href).hash);
     const target = row?.querySelector("[aria-invalid]") ?? row?.querySelector("[name=name]") ?? row?.querySelector("a");

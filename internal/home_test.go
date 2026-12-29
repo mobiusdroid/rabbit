@@ -35,8 +35,8 @@ func TestHomeSections(t *testing.T) {
 	page := app.getHome(t)
 	for _, marker := range []string{
 		`id="month-form"`, `action="/add-category"`, `action="/set-budget"`,
-		`action="/add-expense-item"`, `id="expense-category"`, `id="expenses"`,
-		`id="month-total"`, `id="history"`, `id="category-history"`,
+		`action="/add-expense-item"`, `id="expense-category"`, `id="results"`,
+		`id="expenses"`, `id="month-total"`, `id="history"`, `id="category-history"`,
 		`<script type="module" src="/static/app.js"></script>`,
 	} {
 		if count := strings.Count(page, marker); count != 1 {

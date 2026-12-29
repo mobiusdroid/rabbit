@@ -15,13 +15,16 @@
         {{template "add-category" .}}
         {{template "budget-form" .}}
         {{template "add-expense" .}}
-        {{template "expense-list" .}}
-        {{template "month-total" .}}
 
-        <hr>
+        <div id="results">
+            {{template "expense-list" .}}
+            {{template "month-total" .}}
 
-        {{template "history" .History}}
-        {{template "trends" .Trends}}
+            <hr>
+
+            {{template "history" .History}}
+            {{template "trends" .Trends}}
+        </div>
     </main>
     <script type="module" src="/static/app.js"></script>
 </body>
