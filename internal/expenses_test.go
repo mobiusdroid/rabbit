@@ -3,7 +3,6 @@ package internal
 import (
 	"maps"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"reflect"
 	"strings"
@@ -136,15 +135,11 @@ func TestEditFormIsFilledIn(t *testing.T) {
 		"name": {"Lunch"}, "description": {"Soup"}, "timestamp": {timestamp}, "amount": {"5.5"}, "category_id": {"1"},
 	})
 	for id, wantStatus := range map[string]int{"1": http.StatusOK, "999": http.StatusNotFound, "x": http.StatusBadRequest} {
-		w := httptest.NewRecorder()
-		app.editExpenseItemHandler(w, httptest.NewRequest(http.MethodGet, "/edit-expense-item?id="+id, nil))
-		if w.Code != wantStatus {
-			t.Errorf("id %s: got status %d, want %d", id, w.Code, wantStatus)
-		}
+		body := getPage(t, app.editExpenseItemHandler, "/edit-expense-item?id="+id, wantStatus)
 		if wantStatus != http.StatusOK {
 			continue
 		}
-		assertContains(t, w.Body.String(),
+		assertContains(t, body,
 			`class="editing" id="expense-1"`, `action="/edit-expense-item#expense-1"`, `name="id" value="1"`, `value="Lunch"`,
 			`value="Soup"`, `value="`+timestamp+`"`, `value="5.50"`, `<option value="1" selected>`,
 		)

@@ -47,13 +47,23 @@ func newTestApp(t *testing.T) *App {
 	return &App{db: conn}
 }
 
+// formRequest returns a POST to target with values encoded as a browser form.
+func formRequest(target string, values url.Values) *http.Request {
+	r := httptest.NewRequest(http.MethodPost, target, strings.NewReader(values.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	return r
+}
+
+// serveRequest runs r through handler and returns the recorded response.
+func serveRequest(handler http.Handler, r *http.Request) *httptest.ResponseRecorder {
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, r)
+	return w
+}
+
 // post submits values to handler and returns the recorded response.
 func post(handler http.HandlerFunc, values url.Values) *httptest.ResponseRecorder {
-	r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(values.Encode()))
-	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	w := httptest.NewRecorder()
-	handler(w, r)
-	return w
+	return serveRequest(handler, formRequest("/", values))
 }
 
 // mustPost submits values to handler and fails t unless the save redirects.
@@ -92,15 +102,20 @@ func assertContains(t *testing.T, body string, expected ...string) {
 	}
 }
 
+// getPage returns the body for a GET to path on handler and fails t on an unexpected status.
+func getPage(t *testing.T, handler http.HandlerFunc, path string, wantStatus int) string {
+	t.Helper()
+	w := serveRequest(handler, httptest.NewRequest(http.MethodGet, path, nil))
+	if w.Code != wantStatus {
+		t.Fatalf("GET %s returned %d, want %d", path, w.Code, wantStatus)
+	}
+	return w.Body.String()
+}
+
 // getHome returns the home page body or fails t if the request did not succeed.
 func (app *App) getHome(t *testing.T) string {
 	t.Helper()
-	w := httptest.NewRecorder()
-	app.homeHandler(w, httptest.NewRequest(http.MethodGet, "/", nil))
-	if w.Code != http.StatusOK {
-		t.Fatalf("GET / returned %d, want 200", w.Code)
-	}
-	return w.Body.String()
+	return getPage(t, app.homeHandler, "/", http.StatusOK)
 }
 
 // currentMonth returns the current local month as YYYY-MM.

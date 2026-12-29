@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -117,10 +116,7 @@ func TestAppIsolation(t *testing.T) {
 		t.Run(tc.own, func(t *testing.T) {
 			t.Parallel()
 			values := url.Values{"name": {tc.own}, "amount": {"12"}, "category_id": {"2"}, "timestamp": {currentMonth() + "-01T12:00"}}
-			r := httptest.NewRequest(http.MethodPost, "http://localhost/add-expense-item", strings.NewReader(values.Encode()))
-			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			w := httptest.NewRecorder()
-			handler.ServeHTTP(w, r)
+			w := serveRequest(handler, formRequest("http://localhost/add-expense-item", values))
 			if w.Code != http.StatusSeeOther {
 				t.Fatalf("add expense: got status %d, %s", w.Code, w.Body.String())
 			}
@@ -130,11 +126,9 @@ func TestAppIsolation(t *testing.T) {
 				t.Fatalf("got expense %q, %v, want %q in this database", saved, err, tc.own)
 			}
 
-			w = httptest.NewRecorder()
-			handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "http://localhost/", nil))
-			body := w.Body.String()
-			if w.Code != http.StatusOK || !strings.Contains(body, tc.own) || strings.Contains(body, tc.other) {
-				t.Errorf("expected only %q on the home page, got status %d", tc.own, w.Code)
+			body := getPage(t, handler.ServeHTTP, "http://localhost/", http.StatusOK)
+			if !strings.Contains(body, tc.own) || strings.Contains(body, tc.other) {
+				t.Errorf("expected only %q on the home page", tc.own)
 			}
 		})
 	}

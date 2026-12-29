@@ -33,13 +33,10 @@ func (app *App) submitTogether(forms ...submission) []int {
 	ready.Add(len(forms))
 	for i, form := range forms {
 		done.Go(func() {
-			r := httptest.NewRequest(http.MethodPost, "http://localhost"+form.path, strings.NewReader(form.values.Encode()))
-			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			w := httptest.NewRecorder()
+			r := formRequest("http://localhost"+form.path, form.values)
 			ready.Done()
 			ready.Wait()
-			handler.ServeHTTP(w, r)
-			statuses[i] = w.Code
+			statuses[i] = serveRequest(handler, r).Code
 		})
 	}
 	done.Wait()
@@ -279,8 +276,7 @@ func TestConcurrentPageSnapshot(t *testing.T) {
 			reader := &App{db: sql.OpenDB(snapshotConnector{base, commitChanges})}
 			defer reader.db.Close()
 			reader.db.SetMaxOpenConns(1)
-			w := httptest.NewRecorder()
-			reader.newHandler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "http://localhost"+tc.path, nil))
+			w := serveRequest(reader.newHandler(), httptest.NewRequest(http.MethodGet, "http://localhost"+tc.path, nil))
 			body := w.Body.String()
 			if w.Code != http.StatusOK {
 				t.Fatalf("page status %d", w.Code)

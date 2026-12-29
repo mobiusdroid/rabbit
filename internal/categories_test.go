@@ -2,7 +2,6 @@ package internal
 
 import (
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"reflect"
 	"strings"
@@ -43,12 +42,8 @@ func TestAddCategory(t *testing.T) {
 func TestEditCategoryFormIsFilledIn(t *testing.T) {
 	app := newTestApp(t)
 	for id, wantStatus := range map[string]int{"2": http.StatusOK, "999": http.StatusNotFound, "x": http.StatusBadRequest} {
-		w := httptest.NewRecorder()
-		app.editCategoryHandler(w, httptest.NewRequest(http.MethodGet, "/edit-category?id="+id, nil))
-		if w.Code != wantStatus {
-			t.Errorf("id %s: got status %d, want %d", id, w.Code, wantStatus)
-		}
-		if shown := strings.Contains(w.Body.String(), `id="edit-category-form"`) && strings.Contains(w.Body.String(), `value="Food"`); shown != (id == "2") {
+		body := getPage(t, app.editCategoryHandler, "/edit-category?id="+id, wantStatus)
+		if shown := strings.Contains(body, `id="edit-category-form"`) && strings.Contains(body, `value="Food"`); shown != (id == "2") {
 			t.Errorf("id %s: got form shown %v", id, shown)
 		}
 	}
@@ -97,9 +92,7 @@ func TestDeleteCategory(t *testing.T) {
 	}
 	assertContains(t, app.getHome(t), "Move 2 expenses from all months to &quot;Other&quot; and delete &quot;Food&quot;?")
 
-	if w := post(app.deleteCategoryHandler, url.Values{"id": {"2"}}); w.Code != http.StatusSeeOther {
-		t.Errorf("got status %d, want %d", w.Code, http.StatusSeeOther)
-	}
+	mustPost(t, app.deleteCategoryHandler, url.Values{"id": {"2"}})
 	if n := app.countRows(t, "categories"); n != 1 {
 		t.Errorf("got %d categories, want 1", n)
 	}
@@ -119,7 +112,6 @@ func TestDeleteCategoryIsRefused(t *testing.T) {
 		if w := post(app.deleteCategoryHandler, url.Values{"id": {id}}); w.Code != wantStatus {
 			t.Errorf("id %q: got status %d, want %d", id, w.Code, wantStatus)
 		}
-		app.deleteCategoryHandler(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/delete-category?id=2", nil))
 		if n := app.countRows(t, "categories"); n != 2 {
 			t.Errorf("id %q: got %d categories, want 2", id, n)
 		}

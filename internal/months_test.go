@@ -3,7 +3,6 @@ package internal
 import (
 	"maps"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -92,9 +91,7 @@ func TestPreviousMonthIsShown(t *testing.T) {
 	}
 	app.setBudget(t, month, "75")
 
-	w := httptest.NewRecorder()
-	app.homeHandler(w, httptest.NewRequest(http.MethodGet, "/?month="+month, nil))
-	body := w.Body.String()
+	body := getPage(t, app.homeHandler, "/?month="+month, http.StatusOK)
 	assertContains(t, body,
 		"Old lunch", `value="75.00"`, "$45.00 remaining", `<option value="`+month+`" selected>`, `value="`+month+`-01T12:00"`,
 		"Total Expenses for "+start.Format("January 2006"),
@@ -110,16 +107,14 @@ func TestPreviousMonthIsShown(t *testing.T) {
 // TestEveryFormKeepsTheMonth checks no form or link drops the month being viewed.
 func TestEveryFormKeepsTheMonth(t *testing.T) {
 	app := newTestApp(t)
-	month := monthSlots(time.Now())[8].Start.Format("2006-01")
+	month := earlierMonth()
 	for range 2 {
 		app.addExpense(t, month, "Lunch", "30", 2)
 	}
 	for path, handler := range map[string]http.HandlerFunc{
 		"/?": app.homeHandler, "/edit-expense-item?id=1&": app.editExpenseItemHandler, "/edit-category?id=2&": app.editCategoryHandler,
 	} {
-		w := httptest.NewRecorder()
-		handler(w, httptest.NewRequest(http.MethodGet, path+"month="+month, nil))
-		body := w.Body.String()
+		body := getPage(t, handler, path+"month="+month, http.StatusOK)
 		forms, fields := strings.Count(body, `method="POST"`), strings.Count(body, `name="month" value="`+month+`"`)
 		if forms == 0 || forms != fields {
 			t.Errorf("%s: %d forms have %d month fields", path, forms, fields)

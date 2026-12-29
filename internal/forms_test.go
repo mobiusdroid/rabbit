@@ -32,24 +32,21 @@ func TestOversizedFormIsRejected(t *testing.T) {
 	}
 }
 
-// TestDeleteIgnoresGet checks that following a link cannot delete an item.
-func TestDeleteIgnoresGet(t *testing.T) {
-	app := newTestApp(t)
-	app.addExpense(t, earlierMonth(), "Lunch", "5", 1)
-	app.deleteExpenseItemHandler(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/delete-expense-item?id=1", nil))
-	if n := app.countRows(t, "expense_items"); n != 1 {
-		t.Errorf("got %d expense items, want 1", n)
-	}
-}
-
-// TestWriteRoutesRedirect checks that opening a submission URL returns home.
+// TestWriteRoutesRedirect checks GET requests redirect home without deleting records.
 func TestWriteRoutesRedirect(t *testing.T) {
-	handler := newTestApp(t).newHandler()
-	for _, path := range []string{"/add-category", "/delete-category", "/add-expense-item", "/delete-expense-item", "/set-budget"} {
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "http://localhost"+path, nil))
+	app := newTestApp(t)
+	app.addExpense(t, earlierMonth(), "Lunch", "5", 2)
+	handler := app.newHandler()
+	for _, path := range []string{
+		"/add-category", "/delete-category", "/delete-category?id=2",
+		"/add-expense-item", "/delete-expense-item", "/delete-expense-item?id=1", "/set-budget",
+	} {
+		w := serveRequest(handler, httptest.NewRequest(http.MethodGet, "http://localhost"+path, nil))
 		if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/" {
 			t.Errorf("%s returned %d to %q, want 303 to /", path, w.Code, w.Header().Get("Location"))
 		}
+	}
+	if app.countRows(t, "categories") != 2 || app.countRows(t, "expense_items") != 1 {
+		t.Error("GET deleted a category or expense")
 	}
 }

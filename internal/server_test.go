@@ -13,8 +13,7 @@ func TestStylesheetIsServed(t *testing.T) {
 	app := newTestApp(t)
 	assertContains(t, app.getHome(t), `<link rel="stylesheet" href="/static/style.css">`)
 	for path, wantStatus := range map[string]int{"/static/style.css": http.StatusOK, "/static/missing.css": http.StatusNotFound} {
-		w := httptest.NewRecorder()
-		staticHandler(w, httptest.NewRequest(http.MethodGet, path, nil))
+		w := serveRequest(http.HandlerFunc(staticHandler), httptest.NewRequest(http.MethodGet, path, nil))
 		if w.Code != wantStatus {
 			t.Errorf("%s: got status %d, want %d", path, w.Code, wantStatus)
 		}
@@ -32,6 +31,12 @@ func TestServerErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	logged := captureLogs(t)
+	month := currentMonth()
+	values := url.Values{
+		"id": {"2"}, "name": {"private-form-value"}, "category_id": {"2"},
+		"month": {month}, "timestamp": {month + "-01T12:00"}, "amount": {"10"},
+	}
+
 	for _, tc := range []struct{ path, operation string }{
 		{"/", "begin page snapshot"},
 		{"/add-category", "save category"},
@@ -44,18 +49,14 @@ func TestServerErrors(t *testing.T) {
 	} {
 		t.Run(tc.path, func(t *testing.T) {
 			logged.Reset()
-			values := url.Values{
-				"id": {"2"}, "name": {"private-form-value"}, "category_id": {"2"},
-				"month": {currentMonth()}, "timestamp": {currentMonth() + "-01T12:00"}, "amount": {"10"},
-			}
 			target := "http://localhost" + tc.path + "?note=private-query-value"
-			r := httptest.NewRequest(http.MethodPost, target, strings.NewReader(values.Encode()))
-			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			var r *http.Request
 			if tc.path == "/" {
 				r = httptest.NewRequest(http.MethodGet, target, nil)
+			} else {
+				r = formRequest(target, values)
 			}
-			w := httptest.NewRecorder()
-			handler.ServeHTTP(w, r)
+			w := serveRequest(handler, r)
 			if w.Code != http.StatusInternalServerError || w.Body.String() != "Something went wrong. Please try again.\n" {
 				t.Errorf("unexpected response: %d %q", w.Code, w.Body.String())
 			}
