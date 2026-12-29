@@ -67,7 +67,7 @@
         {{with $.EditForm.Errors.amount}}<small id="edit-amount-error">{{.}}</small>{{end}}
     </td>
     <td role="cell" class="actions">
-        <form id="edit-form" action="/edit-expense-item#expense-{{.EditForm.ID}}" method="POST">
+        <form id="edit-form" action="/edit-expense-item#expense-{{.EditForm.ID}}" method="POST" data-in-place>
             {{template "month-field" $.Month}}
             <input type="hidden" name="id" value="{{.EditForm.ID}}">
             <button type="submit">Update</button>

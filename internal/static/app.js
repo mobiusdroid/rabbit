@@ -1,3 +1,6 @@
+const monthSelect = document.querySelector("#month-form select");
+const categorySelect = document.getElementById("expense-category");
+
 /**
  * Fetches url with the supplied options and refreshes the results and category options
  * to preserve scroll position and drafts. Calls fallback if the response is unusable.
@@ -11,10 +14,7 @@ async function updateInPlace(url, options, fallback) {
             page = new DOMParser().parseFromString(await response.text(), "text/html");
         }
     } catch {
-        if (!options.signal?.aborted) {
-            fallback();
-        }
-        return;
+        // A failed fetch or body read uses the same fallback as an incomplete page.
     }
     // The response body may already have finished downloading when the user changes rows.
     if (options.signal?.aborted) {
@@ -28,11 +28,10 @@ async function updateInPlace(url, options, fallback) {
     }
     document.getElementById("results").replaceWith(results);
     // Only the options, so a renamed category shows up without losing the choice made here.
-    const select = document.getElementById("expense-category");
-    const chosen = select.value;
-    select.replaceChildren(...categoryOptions);
-    select.value = chosen;
-    const row = document.querySelector(new URL(url, location.href).hash);
+    const chosen = categorySelect.value;
+    categorySelect.replaceChildren(...categoryOptions);
+    categorySelect.value = chosen;
+    const row = results.querySelector(new URL(url).hash);
     const target = row?.querySelector("[aria-invalid]") ?? row?.querySelector("[name=name]") ?? row?.querySelector("a");
     target?.focus();
 }
@@ -46,21 +45,21 @@ function setSaving(busy) {
     for (const button of document.querySelectorAll('form[method="POST"] button[type="submit"]')) {
         button.disabled = busy;
     }
-    document.querySelector("#month-form select").disabled = busy;
+    monthSelect.disabled = busy;
 }
 
 // History can restore a page with a pending navigation's selection and disabled buttons.
 window.addEventListener("pageshow", () => {
-    document.getElementById("month-form").reset();
+    monthSelect.form.reset();
     setSaving(false);
 });
 
 // Stopping a full-page save leaves the current document open without a pageshow event.
 window.navigation?.addEventListener("navigateerror", () => setSaving(false));
 
-document.querySelector("#month-form select").addEventListener("change", (event) => {
+monthSelect.addEventListener("change", () => {
     pendingRead?.abort();
-    event.target.form.submit();
+    monthSelect.form.submit();
 });
 
 document.addEventListener("click", (event) => {
@@ -85,8 +84,7 @@ document.addEventListener("submit", async (event) => {
     }
     pendingRead?.abort();
     setSaving(true);
-    // Not form.id: the hidden field named "id" shadows that property.
-    if (!form.matches("#edit-form, #edit-category-form")) {
+    if (!form.hasAttribute("data-in-place")) {
         return;
     }
     event.preventDefault();

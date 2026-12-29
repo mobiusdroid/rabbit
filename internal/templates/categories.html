@@ -23,7 +23,7 @@
 
 {{define "edit-category"}}
 <header>
-    <form id="edit-category-form" class="category-header" action="/edit-category#category-{{.CategoryEditForm.ID}}" method="POST">
+    <form id="edit-category-form" class="category-header" action="/edit-category#category-{{.CategoryEditForm.ID}}" method="POST" data-in-place>
         {{template "month-field" $.Month}}
         <input type="hidden" name="id" value="{{.CategoryEditForm.ID}}">
         <div>

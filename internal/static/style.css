@@ -294,7 +294,7 @@ article {
     text-align: left;
 }
 
-#edit-form [role=alert], #edit-category-form [role=alert] {
+form[data-in-place] [role=alert] {
     display: block;
     white-space: normal;
     max-width: 16rem;
