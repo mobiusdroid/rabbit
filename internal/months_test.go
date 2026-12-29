@@ -10,6 +10,19 @@ import (
 	"time"
 )
 
+// TestDateRange checks the local month wins even when UTC has reached March.
+func TestDateRange(t *testing.T) {
+	now := time.Date(2024, time.February, 29, 23, 30, 0, 0, time.FixedZone("UTC-5", -5*60*60))
+	first, last := dateRange(now)
+	if first.Format(localSecond) != "2023-03-01T00:00:00" || last.Format(localSecond) != "2024-02-29T23:59:59" {
+		t.Fatalf("unexpected date range %v to %v", first, last)
+	}
+	slots := monthSlots(now)
+	if !slots[0].Start.Equal(first) || !slots[len(slots)-1].Start.Equal(time.Date(2024, time.February, 1, 0, 0, 0, 0, time.UTC)) {
+		t.Error("chart months disagree with the date limits")
+	}
+}
+
 // TestSelectMonth checks only the last 12 months can be chosen.
 func TestSelectMonth(t *testing.T) {
 	slots := monthSlots(time.Now())
@@ -23,8 +36,9 @@ func TestSelectMonth(t *testing.T) {
 		oldest.Format("2006-01"):  {oldest, true},
 		oldest.AddDate(0, -1, 0).Format("2006-01"): {current, false},
 		current.AddDate(0, 1, 0).Format("2006-01"): {current, false},
-		"2026-13": {current, false},
-		"x":       {current, false},
+		current.Format("2006-01-02"):               {current, false},
+		"2026-13":                                  {current, false},
+		"x":                                        {current, false},
 	} {
 		if start, ok := selectMonth(value); !start.Equal(want.start) || ok != want.ok {
 			t.Errorf("%q: got %v, %v, want %v, %v", value, start, ok, want.start, want.ok)

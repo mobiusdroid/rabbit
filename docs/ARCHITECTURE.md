@@ -136,7 +136,8 @@ flowchart TD
     renderHome --> loadHistory["loadHistory()"]
     renderHome --> newHistoryChart["newHistoryChart()"]
     renderHome & validateTimestamp --> dateRange["dateRange()"]
-    renderHome & selectMonth & dateRange --> monthSlots["monthSlots()"]
+    renderHome --> monthSlots["monthSlots()"]
+    selectMonth & dateRange & monthSlots --> monthRange["monthRange()"]
     renderHome --> loadCategoryTrends["loadCategoryTrends()"]
     renderHome --> limitTrends["limitTrends()"]
     renderHome --> newTrendChart["newTrendChart()"]
@@ -255,7 +256,9 @@ not move it, since it could be a test copy.
 ## Choosing a month
 
 The page shows one month, given as `month=YYYY-MM` in the address, and the dropdown offers
-the same 12 months as the charts. Every form and link carries the month along so that saving
+the same 12 months as the charts. Month selection, date limits and chart layout all use
+the server’s local calendar month as their endpoint. Only page rendering builds chart slots.
+Every form and link carries the month along so that saving
 something returns to it. The exception is adding an expense, which goes to the month the
 expense is dated in. A missing or unknown month means the current one, except when setting a
 budget, where a missing, empty or unknown month is refused so that it cannot overwrite the wrong budget.
