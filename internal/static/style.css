@@ -149,34 +149,26 @@ article {
     box-shadow: none;
     border: 1px solid var(--pico-muted-border-color);
 }
-.history {
-    --spent: #257de0;
-    --over: #ec4647;
-    --surplus: #bfe6c4;
-    --no-budget: #8a8a8a;
-    --series-0: #257de0;
-    --series-1: #f47230;
-    --series-2: #00b894;
-    --series-3: #f2a600;
-    --series-4: #ee7fac;
-    --series-5: #008a17;
-    --series-6: #6a4ce2;
-    --series-7: #ec4647;
-}
+.spent, .series-0 { color: #257de0; }
+.series-1 { color: #f47230; }
+.series-2 { color: #00b894; }
+.series-3 { color: #f2a600; }
+.series-4 { color: #ee7fac; }
+.series-5 { color: #008a17; }
+.series-6 { color: #6a4ce2; }
+.over, .series-7 { color: #ec4647; }
+.no-budget, .series-8 { color: #8a8a8a; }
+.surplus { color: #bfe6c4; }
 @media (prefers-color-scheme: dark) {
-    .history {
-        --spent: #338ced;
-        --over: #eb6263;
-        --surplus: #24502d;
-        --series-0: #338ced;
-        --series-1: #e76624;
-        --series-2: #00a888;
-        --series-3: #d28e05;
-        --series-4: #e24d8b;
-        --series-5: #0aac23;
-        --series-6: #9887ef;
-        --series-7: #eb6263;
-    }
+    .spent, .series-0 { color: #338ced; }
+    .series-1 { color: #e76624; }
+    .series-2 { color: #00a888; }
+    .series-3 { color: #d28e05; }
+    .series-4 { color: #e24d8b; }
+    .series-5 { color: #0aac23; }
+    .series-6 { color: #9887ef; }
+    .over, .series-7 { color: #eb6263; }
+    .surplus { color: #24502d; }
 }
 .chart {
     display: flex;
@@ -265,21 +257,8 @@ article {
 .chart .grid-line {
     stroke: var(--pico-muted-border-color);
 }
-.spent {
-    fill: var(--spent);
-    background: var(--spent);
-}
-.over {
-    fill: var(--over);
-    background: var(--over);
-}
-.surplus {
-    fill: var(--surplus);
-    background: var(--surplus);
-}
-.no-budget {
-    fill: var(--no-budget);
-    background: var(--no-budget);
+.chart path {
+    fill: currentColor;
 }
 .chart .budget-line {
     stroke: var(--pico-color);
@@ -297,21 +276,13 @@ article {
     height: 0.75rem;
     margin-right: 0.4rem;
     border-radius: 2px;
+    background: currentColor;
 }
 :is(.legend, .tip) .budget-key {
     height: 2px;
     vertical-align: middle;
     background: var(--pico-color);
 }
-.series-0 { color: var(--series-0); }
-.series-1 { color: var(--series-1); }
-.series-2 { color: var(--series-2); }
-.series-3 { color: var(--series-3); }
-.series-4 { color: var(--series-4); }
-.series-5 { color: var(--series-5); }
-.series-6 { color: var(--series-6); }
-.series-7 { color: var(--series-7); }
-.series-8 { color: var(--no-budget); }
 .chart .trend {
     stroke: currentColor;
     stroke-width: 2;
@@ -322,9 +293,6 @@ article {
     fill: currentColor;
     stroke: var(--pico-background-color);
     stroke-width: 2;
-}
-.series-key {
-    background: currentColor;
 }
 .history table {
     font-size: 0.875rem;

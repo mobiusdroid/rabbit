@@ -4,7 +4,7 @@
     {{if .Ticks}}
     <div class="legend">
         {{range .Categories}}
-        <span><i class="series-key series-{{.Color}}"></i>{{.Name}}</span>
+        <span><i class="series-{{.Color}}"></i>{{.Name}}</span>
         {{end}}
     </div>
     <div class="chart">
@@ -34,7 +34,7 @@
                         <div>Nothing recorded</div>
                         {{else}}
                         {{range $.Categories}}
-                        <div><span><i class="series-key series-{{.Color}}"></i>{{.Name}}</span> <span>${{money (index .Spent $i)}}</span></div>
+                        <div><span><i class="series-{{.Color}}"></i>{{.Name}}</span> <span>${{money (index .Spent $i)}}</span></div>
                         {{end}}
                         {{end}}
                     </div>

@@ -106,7 +106,7 @@ func TestCategoryTrendIsShown(t *testing.T) {
 	home := app.getHome(t)
 	_, section, _ := strings.Cut(home, `id="category-history"`)
 	legend, chart, _ := strings.Cut(section, `class="chart"`)
-	const food = `<i class="series-key series-1"></i>Food</span>`
+	const food = `<i class="series-1"></i>Food</span>`
 	assertContains(t, legend, food)
 	assertContains(t, chart, food+" <span>$30.00</span>")
 	if n := strings.Count(home, `class="trend-end"`); n != 1 {
