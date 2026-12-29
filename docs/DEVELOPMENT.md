@@ -96,8 +96,9 @@ The map includes tests as well as application code.
   the current application entry points. It does not resolve indirect calls.
 - Give each HTTP method and path its own node, even when two share a handler.
   Use literal patterns and named handlers. For path-only registrations, the test
-  treats a handler without a method guard as GET. A non-POST guard that redirects
-  indicates POST only. A guard that renders an edit form indicates GET and POST.
+  recognizes `parsePostForm` as POST and `parseEditForm` with an `http.MethodPost` check as
+  GET and POST. Plain page handlers default to GET. Use explicit method patterns
+  for other methods. HTTP tests verify the actual responses and redirects.
 - Use `table name` for tables created by database initialization. Include full paths
   under `templates/` and `static/`, including nested files. Check table and file
   relationships manually when changing queries or templates.

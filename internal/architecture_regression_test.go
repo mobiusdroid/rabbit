@@ -19,11 +19,14 @@ func TestArchitectureDrift(t *testing.T) {
 					a.edit,
 				)
 				mux.HandleFunc("DELETE /item", a.remove)
+				mux.HandleFunc("/add", a.add)
 			}
 			func (a *App) edit(req *http.Request) {
-				if req.Method != http.MethodPost { return }
+				id := parseEditForm(w, req, "Item")
+				if id == 0 || req.Method != http.MethodPost { return }
 				a.remove()
 			}
+			func (a *App) add() { valid := parsePostForm(w, req); if !valid { return } }
 			func (a *App) remove() {}
 		`)},
 		"ignored_test.go":           {Data: []byte("package sample; func helper() {}")},
@@ -32,12 +35,14 @@ func TestArchitectureDrift(t *testing.T) {
 		"templates/forms/item.html": {},
 		"static/icons/item.svg":     {},
 	}
-	code := goFacts(t, sourceFunctions(t, root))
-	maps.Copy(code, assetFacts(t, root))
+	code := goFacts(t, sourceFunctions(t, root, projectFiles(t, root)))
+	maps.Copy(code, projectFiles(t, root, "templates", "static"))
 	const body = `flowchart TD
 routes["App.routes()"] --> get["GET /edit"]
 routes --> post["POST /edit"]
 routes --> del["DELETE /item"]
+routes --> add["POST /add"]
+add --> save["App.add()"]
 get & post --> edit["App.edit()"]
 del --> remove["App.remove()"]
 edit -- "save" --> remove
@@ -60,7 +65,7 @@ form --> icon["static/icons/item.svg"]
 			if err != nil {
 				t.Fatal(err)
 			}
-			diff := code.differences(diagram)
+			diff := differences("code", code, "diagram", diagram)
 			if tc.want == "" && len(diff) != 0 || tc.want != "" && !slices.Contains(diff, tc.want) {
 				t.Errorf("got %v, want %q", diff, tc.want)
 			}

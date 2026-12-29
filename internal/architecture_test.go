@@ -19,17 +19,17 @@ import (
 // architecture holds node labels and directed relationships as comparable facts.
 type architecture map[string]bool
 
-// differences returns a sorted list of missing and stale diagram facts relative to code.
-func (code architecture) differences(diagram architecture) []string {
+// differences returns sorted items missing from either named inventory.
+func differences(leftName string, left architecture, rightName string, right architecture) []string {
 	var diff []string
-	for item := range code {
-		if !diagram[item] {
-			diff = append(diff, "missing from diagram: "+item)
+	for item := range left {
+		if !right[item] {
+			diff = append(diff, "missing from "+rightName+": "+item)
 		}
 	}
-	for item := range diagram {
-		if !code[item] {
-			diff = append(diff, "missing from code: "+item)
+	for item := range right {
+		if !left[item] {
+			diff = append(diff, "missing from "+leftName+": "+item)
 		}
 	}
 	slices.Sort(diff)
@@ -41,12 +41,13 @@ var (
 	nodeDefinition = regexp.MustCompile(`(\w+)\[\(?"([^"]+)"\)?\]`)
 	arrow          = regexp.MustCompile(`\s+(?:-- "[^"]+" )?-->\s+`)
 	routeLabel     = regexp.MustCompile(`^[A-Z]+ /\S*$`)
+	goLink         = regexp.MustCompile(`\]\(\.\./([^()]+\.go)\)`)
 )
 
 // diagramFacts reads the single Mermaid flowchart in doc, resolving grouped
 // edges by node ID. It returns an error for ambiguous or unrecognized lines.
 func diagramFacts(doc string) (architecture, error) {
-	blocks := mermaidBlock.FindAllStringSubmatch(strings.ReplaceAll(doc, "\r\n", "\n"), -1)
+	blocks := mermaidBlock.FindAllStringSubmatch(doc, -1)
 	if len(blocks) != 1 {
 		return nil, fmt.Errorf("found %d mermaid diagrams, want 1", len(blocks))
 	}
@@ -76,8 +77,7 @@ func diagramFacts(doc string) (architecture, error) {
 				return nil, fmt.Errorf("undefined node in %q", line)
 			}
 			// Table usage and template links describe data flow, not Go calls.
-			if (strings.HasSuffix(from, "()") || routeLabel.MatchString(from)) &&
-				(strings.HasSuffix(to, "()") || routeLabel.MatchString(to)) {
+			if callable(from) && callable(to) {
 				facts[from+" -> "+to] = true
 			}
 		}
@@ -85,38 +85,48 @@ func diagramFacts(doc string) (architecture, error) {
 	return facts, nil
 }
 
-// goFiles returns project Go source and test paths under root, excluding
-// dependencies, hidden directories and test fixtures.
-func goFiles(t *testing.T, root fs.FS) architecture {
+// callable reports whether label names a function or an HTTP route.
+func callable(label string) bool {
+	return strings.HasSuffix(label, "()") || routeLabel.MatchString(label)
+}
+
+// projectFiles lists assets under dirs in root, or project Go files when dirs
+// is empty. Walk errors fail t.
+func projectFiles(t *testing.T, root fs.FS, dirs ...string) architecture {
 	t.Helper()
 	files := architecture{}
-	err := fs.WalkDir(root, ".", func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if entry.IsDir() {
-			if path != "." && (strings.HasPrefix(entry.Name(), ".") || entry.Name() == "vendor" || entry.Name() == "testdata") {
-				return fs.SkipDir
+	goOnly := len(dirs) == 0
+	if goOnly {
+		dirs = []string{"."}
+	}
+	for _, dir := range dirs {
+		err := fs.WalkDir(root, dir, func(path string, entry fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if entry.IsDir() {
+				name := entry.Name()
+				if goOnly && path != "." && (strings.HasPrefix(name, ".") || name == "vendor" || name == "testdata") {
+					return fs.SkipDir
+				}
+			} else if !goOnly || strings.HasSuffix(path, ".go") {
+				files[path] = true
 			}
 			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
 		}
-		if strings.HasSuffix(path, ".go") {
-			files[path] = true
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
 	return files
 }
 
-// sourceFunctions returns production declarations under root keyed by their
+// sourceFunctions parses the production files under root, keyed by their
 // diagram labels. Receiver names distinguish methods with the same name.
-func sourceFunctions(t *testing.T, root fs.FS) map[string]*ast.FuncDecl {
+func sourceFunctions(t *testing.T, root fs.FS, files architecture) map[string]*ast.FuncDecl {
 	t.Helper()
 	funcs := map[string]*ast.FuncDecl{}
-	for path := range goFiles(t, root) {
+	for path := range files {
 		if strings.HasSuffix(path, "_test.go") {
 			continue
 		}
@@ -146,31 +156,35 @@ func sourceFunctions(t *testing.T, root fs.FS) map[string]*ast.FuncDecl {
 	return funcs
 }
 
-// routeMethods returns the supported methods for a path-only registration.
-// Non-POST requests either redirect away from a write or render the edit page.
-func routeMethods(t *testing.T, fn *ast.FuncDecl) []string {
+// routePatterns returns the diagram labels for path. For path-only registrations,
+// the handler's form helper determines which requests the app supports.
+func routePatterns(t *testing.T, path string, handler *ast.FuncDecl) []string {
 	t.Helper()
-	for _, stmt := range fn.Body.List {
-		branch, ok := stmt.(*ast.IfStmt)
-		if !ok {
-			continue
-		}
-		if guard, ok := branch.Cond.(*ast.UnaryExpr); ok && guard.Op == token.NOT {
-			if call, ok := guard.X.(*ast.CallExpr); ok && types.ExprString(call.Fun) == "parsePostForm" {
-				return []string{"POST"}
+	if !strings.HasPrefix(path, "/") {
+		return []string{path}
+	}
+	var checksMethod, post, edit bool
+	for node := range ast.Preorder(handler.Body) {
+		switch n := node.(type) {
+		case *ast.CallExpr:
+			switch types.ExprString(n.Fun) {
+			case "parsePostForm":
+				return []string{"POST " + path}
+			case "parseEditForm":
+				edit = true
 			}
-		}
-		cond, ok := branch.Cond.(*ast.BinaryExpr)
-		if ok && cond.Op == token.NEQ && strings.HasSuffix(types.ExprString(cond.X), ".Method") && types.ExprString(cond.Y) == "http.MethodPost" {
-			return []string{"GET", "POST"}
-		}
-	}
-	for node := range ast.Preorder(fn.Body) {
-		if field, ok := node.(*ast.SelectorExpr); ok && field.Sel.Name == "Method" {
-			t.Fatalf("%s: unknown method guard, use an explicit method in the route pattern", fn.Name)
+		case *ast.SelectorExpr:
+			checksMethod = checksMethod || n.Sel.Name == "Method"
+			post = post || types.ExprString(n) == "http.MethodPost"
 		}
 	}
-	return []string{"GET"}
+	if edit && checksMethod && post {
+		return []string{"GET " + path, "POST " + path}
+	}
+	if edit || checksMethod {
+		t.Fatalf("%s: use an explicit method in the route pattern", handler.Name)
+	}
+	return []string{"GET " + path}
 }
 
 // goFacts returns the functions, direct calls and route bindings in funcs.
@@ -201,14 +215,7 @@ func goFacts(t *testing.T, funcs map[string]*ast.FuncDecl) architecture {
 			if err != nil || funcs[handler] == nil {
 				t.Fatalf("%s: expected a literal pattern and named handler in %s", name, types.ExprString(call))
 			}
-			patterns := []string{path}
-			if strings.HasPrefix(path, "/") {
-				patterns = nil
-				for _, method := range routeMethods(t, funcs[handler]) {
-					patterns = append(patterns, method+" "+path)
-				}
-			}
-			for _, route := range patterns {
+			for _, route := range routePatterns(t, path, funcs[handler]) {
 				if !routeLabel.MatchString(route) || facts[route] {
 					t.Fatalf("invalid or duplicate route %q", route)
 				}
@@ -235,40 +242,38 @@ func functionLabel(target string, caller *ast.FuncDecl) string {
 	return strings.TrimPrefix(target, "internal.") + "()"
 }
 
-// assetFacts returns all template and static files in root, including subdirectories.
-func assetFacts(t *testing.T, root fs.FS) architecture {
-	t.Helper()
-	files := architecture{}
-	for _, dir := range []string{"templates", "static"} {
-		err := fs.WalkDir(root, dir, func(path string, entry fs.DirEntry, err error) error {
-			if err == nil && !entry.IsDir() {
-				files[path] = true
-			}
-			return err
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-	return files
-}
-
-// TestArchitectureMatchesCode checks the documented architecture against production
-// Go declarations, the initialized SQLite schema and the files shipped in the binary.
+// TestArchitectureMatchesCode compares the file map and diagram with the
+// project sources, embedded files and initialized database in both directions.
 func TestArchitectureMatchesCode(t *testing.T) {
-	doc, err := os.ReadFile("../docs/ARCHITECTURE.md")
+	data, err := os.ReadFile("../docs/ARCHITECTURE.md")
 	if err != nil {
 		t.Fatal(err)
 	}
-	diagram, err := diagramFacts(string(doc))
+	doc := strings.ReplaceAll(string(data), "\r\n", "\n")
+	diagram, err := diagramFacts(doc)
 	if err != nil {
 		t.Fatal(err)
 	}
-	code := goFacts(t, sourceFunctions(t, os.DirFS("..")))
-	files := assetFacts(t, os.DirFS("."))
-	embedded := assetFacts(t, assets)
-	if !maps.Equal(files, embedded) {
-		t.Errorf("asset paths differ: disk %v, embedded %v", slices.Sorted(maps.Keys(files)), slices.Sorted(maps.Keys(embedded)))
+	_, section, ok := strings.Cut(doc, "## Go file map\n")
+	if !ok {
+		t.Fatal("missing Go file map")
+	}
+	section, _, _ = strings.Cut(section, "\n## ")
+	documented := architecture{}
+	for _, link := range goLink.FindAllStringSubmatch(section, -1) {
+		documented[link[1]] = true
+	}
+	root := os.DirFS("..")
+	paths := projectFiles(t, root)
+	for _, diff := range differences("code", paths, "Go file map", documented) {
+		t.Error(diff)
+	}
+
+	code := goFacts(t, sourceFunctions(t, root, paths))
+	files := projectFiles(t, os.DirFS("."), "templates", "static")
+	embedded := projectFiles(t, assets, "templates", "static")
+	for _, diff := range differences("disk", files, "embedded assets", embedded) {
+		t.Error(diff)
 	}
 	maps.Copy(code, files)
 
@@ -288,28 +293,7 @@ func TestArchitectureMatchesCode(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	for _, diff := range code.differences(diagram) {
+	for _, diff := range differences("code", code, "diagram", diagram) {
 		t.Error(diff)
-	}
-}
-
-// TestArchitectureFileMap checks the documented file links against both production and test files.
-func TestArchitectureFileMap(t *testing.T) {
-	doc, err := os.ReadFile("../docs/ARCHITECTURE.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, section, ok := strings.Cut(strings.ReplaceAll(string(doc), "\r\n", "\n"), "## Go file map\n")
-	if !ok {
-		t.Fatal("missing Go file map")
-	}
-	section, _, _ = strings.Cut(section, "\n## ")
-	links := regexp.MustCompile(`\]\(\.\./([^()]+\.go)\)`)
-	documented := architecture{}
-	for _, link := range links.FindAllStringSubmatch(section, -1) {
-		documented[link[1]] = true
-	}
-	for _, diff := range goFiles(t, os.DirFS("..")).differences(documented) {
-		t.Error(strings.Replace(diff, "missing from diagram:", "missing from Go file map:", 1))
 	}
 }
