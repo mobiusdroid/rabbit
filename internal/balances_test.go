@@ -77,8 +77,7 @@ func TestExpenseWithoutBudget(t *testing.T) {
 	app := newTestApp(t)
 	month := currentMonth()
 	values := app.addExpense(t, month, "Gum", "20", 1)
-	app.checkBalance(t, "add", month, 0, 0)
-	if m := app.historyMonth(t, month); m.HasBudget || m.Spent != 2000 {
+	if m := app.historyMonth(t, month); m.HasBudget || m.Spent != 2000 || m.Surplus != 0 || m.Deficit != 0 {
 		t.Errorf("unexpected unbudgeted spending: %+v", m)
 	}
 

@@ -3,7 +3,6 @@ package internal
 import (
 	"strings"
 	"testing"
-	"time"
 )
 
 // TestMoney checks decimal input and two-place output without a float conversion.
@@ -45,21 +44,11 @@ func TestCentBalances(t *testing.T) {
 	values.Set("id", "2")
 	values.Set("amount", ".02")
 	mustPost(t, app.editExpenseItemHandler, values)
-	app.checkBalance(t, "edited", month, 0, 1)
-	slots := monthSlots(time.Now())
-	trends, _, err := loadCategoryTrends(app.db, slots)
-	if err != nil || len(trends) != 2 || trends[1].Total != 31 || trends[1].Spent[len(slots)-1] != 31 {
-		t.Errorf("unexpected trends: %+v, %v", trends, err)
+	if m := app.historyMonth(t, month); m.Budget != 30 || m.Spent != 31 || m.Surplus != 0 || m.Deficit != 1 {
+		t.Errorf("unexpected history: %+v", m)
 	}
-	history, err := loadHistory(app.db, slots, trends)
-	if err != nil {
-		t.Fatal(err)
-	}
-	last := history[len(slots)-1]
-	if last.Budget != 30 || last.Spent != 31 || last.Deficit != 1 {
-		t.Errorf("unexpected history: %+v", last)
-	}
-	assertContains(t, app.getHome(t), "$0.31</strong> of $0.30 budget", "$0.01 over budget", "$0.29</td>", "$0.31</span>")
+	assertContains(t, app.getHome(t), "$0.31</strong> of $0.30 budget", "$0.01 over budget", "$0.29</td>",
+		"Spent</span> <span>$0.31</span>", "Food</span> <span>$0.31</span>")
 }
 
 // TestCentConstraints checks SQLite rejects non-integer cents and out-of-range entries.

@@ -6,13 +6,16 @@ import (
 	"time"
 )
 
-// TestLoadHistory checks the 12 month range and the totals, across a year boundary.
+// TestLoadHistory checks budgets and spending at both ends of a year of history.
 func TestLoadHistory(t *testing.T) {
 	app := newTestApp(t)
 	mustExec(t, app.db, `INSERT INTO monthly_budget (month, amount_cents) VALUES
-		('2025-03', 1), ('2025-04', 10000), ('2026-03', 10000), ('2026-04', 1)`)
+		('2025-03', 1), ('2025-04', 10000), ('2026-03', 9000), ('2026-04', 1)`)
 	slots := monthSlots(time.Date(2026, 3, 31, 12, 0, 0, 0, time.UTC))
-	trends := []CategoryTrend{{Spent: []Money{0: 7450, 11: 12000}}}
+	trends := []CategoryTrend{
+		{Spent: []Money{0: 7000, 11: 8000}},
+		{Spent: []Money{0: 450, 11: 4000}},
+	}
 	months, err := loadHistory(app.db, slots, trends)
 	if err != nil {
 		t.Fatal(err)
@@ -24,12 +27,15 @@ func TestLoadHistory(t *testing.T) {
 		if want := time.Date(2025, time.Month(4+i), 1, 0, 0, 0, 0, time.UTC); !m.Start.Equal(want) {
 			t.Errorf("month %d starts %v, want %v", i, m.Start, want)
 		}
-		if want := i == 0 || i == 11; m.Recorded != want {
-			t.Errorf("month %d: got recorded %v, want %v", i, m.Recorded, want)
+		if want := i == 0 || i == 11; m.Recorded != want || m.HasBudget != want {
+			t.Errorf("month %d: recorded %v, budget set %v, want both %v", i, m.Recorded, m.HasBudget, want)
 		}
 	}
-	if months[0].Spent != 7450 || months[11].Spent != 12000 {
-		t.Errorf("got totals %v and %v, want 7450 and 12000", months[0].Spent, months[11].Spent)
+	if m := months[0]; m.Budget != 10000 || m.Spent != 7450 || m.Surplus != 2550 || m.Deficit != 0 {
+		t.Errorf("unexpected April balance: %+v", m)
+	}
+	if m := months[11]; m.Budget != 9000 || m.Spent != 12000 || m.Surplus != 0 || m.Deficit != 3000 {
+		t.Errorf("unexpected March balance: %+v", m)
 	}
 }
 

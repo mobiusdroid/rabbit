@@ -5,22 +5,17 @@ import (
 	"net/url"
 	"strings"
 	"testing"
-	"time"
 )
 
 // TestSetBudget checks saving twice keeps one row, for the current month.
 func TestSetBudget(t *testing.T) {
 	app := newTestApp(t)
-	for _, amount := range []string{"100", "250.50"} {
-		app.setBudget(t, currentMonth(), amount)
-	}
-	var month string
+	month := currentMonth()
+	app.setBudget(t, month, "100")
+	app.setBudget(t, month, "250.50")
 	var amount Money
-	if err := app.db.QueryRow("SELECT month, amount_cents FROM monthly_budget").Scan(&month, &amount); err != nil {
-		t.Fatal(err)
-	}
-	if want := time.Now().Format("2006-01"); month != want || amount != 25050 {
-		t.Errorf("got %s %d cents, want %s 25050", month, amount, want)
+	if err := app.db.QueryRow("SELECT amount_cents FROM monthly_budget WHERE month = ? AND has_budget", month).Scan(&amount); err != nil || amount != 25050 {
+		t.Errorf("got %d cents, %v, want 25050", amount, err)
 	}
 	if n := app.countRows(t, "monthly_budget"); n != 1 {
 		t.Errorf("got %d budgets, want 1", n)
@@ -40,21 +35,15 @@ func TestInvalidBudgetIsRejected(t *testing.T) {
 
 // TestBudgetSummary checks the remaining and overspent amounts on the home page.
 func TestBudgetSummary(t *testing.T) {
-	for name, tc := range map[string]struct {
-		budget, want string
-	}{
-		"under":         {"1", "$0.70 remaining"},
-		"exactly spent": {"0.3", "$0.00 remaining"},
-		"over":          {"0.2", "$0.10 over budget"},
+	app := newTestApp(t)
+	month := currentMonth()
+	app.addExpense(t, month, "Gum", "0.1", 1)
+	app.addExpense(t, month, "Gum", "0.2", 1)
+	for _, tc := range []struct{ budget, want string }{
+		{"1", "$0.70 remaining"}, {"0.3", "$0.00 remaining"}, {"0.2", "$0.10 over budget"},
 	} {
-		t.Run(name, func(t *testing.T) {
-			app := newTestApp(t)
-			for _, amount := range []string{"0.1", "0.2"} {
-				app.addExpense(t, currentMonth(), "Gum", amount, 1)
-			}
-			app.setBudget(t, currentMonth(), tc.budget)
-			assertContains(t, app.getHome(t), tc.want)
-		})
+		app.setBudget(t, month, tc.budget)
+		assertContains(t, app.getHome(t), tc.want)
 	}
 }
 
@@ -67,29 +56,19 @@ func TestOtherMonthsBudgetIsIgnored(t *testing.T) {
 	}
 }
 
-// TestBudgetForUnknownMonthIsRefused checks a bad month cannot change any budget.
-func TestBudgetForUnknownMonthIsRefused(t *testing.T) {
-	app := newTestApp(t)
-	for _, month := range []string{"2000-01", "x"} {
-		if w := post(app.setBudgetHandler, url.Values{"amount": {"5"}, "month": {month}}); w.Code != http.StatusBadRequest {
-			t.Errorf("month %s: got status %d, want %d", month, w.Code, http.StatusBadRequest)
-		}
-	}
-	if n := app.countRows(t, "monthly_budget"); n != 0 {
-		t.Errorf("got %d budgets, want 0", n)
-	}
-}
-
-// TestMissingBudgetMonth checks that an omitted or empty month cannot overwrite the current budget.
-func TestMissingBudgetMonth(t *testing.T) {
+// TestInvalidBudgetMonth checks rejected months cannot create or overwrite a budget.
+func TestInvalidBudgetMonth(t *testing.T) {
 	app := newTestApp(t)
 	app.setBudget(t, currentMonth(), "75")
-	for _, values := range []url.Values{{"amount": {"5"}}, {"month": {""}, "amount": {"5"}}} {
+	for _, values := range []url.Values{
+		{"amount": {"5"}}, {"amount": {"5"}, "month": {""}},
+		{"amount": {"5"}, "month": {"x"}}, {"amount": {"5"}, "month": {"2000-01"}},
+	} {
 		if w := post(app.setBudgetHandler, values); w.Code != http.StatusBadRequest {
-			t.Errorf("got status %d, want 400", w.Code)
+			t.Errorf("%s: got status %d, want 400", values.Encode(), w.Code)
 		}
-		if !strings.Contains(app.getHome(t), "of $75.00 budget") {
-			t.Fatal("missing month changed the current budget")
+		if app.countRows(t, "monthly_budget") != 1 || !strings.Contains(app.getHome(t), "of $75.00 budget") {
+			t.Fatalf("%s changed the saved budgets", values.Encode())
 		}
 	}
 }
