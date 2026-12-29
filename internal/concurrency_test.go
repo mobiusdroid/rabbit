@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -23,11 +24,11 @@ type submission struct {
 	values url.Values
 }
 
-// submitTogether starts all forms on handler behind a common barrier and
+// submitTogether starts all forms on a shared router behind a common barrier and
 // returns response statuses in input order, regardless of commit order.
-func submitTogether(handler http.Handler, forms ...submission) []int {
+func (app *App) submitTogether(forms ...submission) []int {
+	handler := app.newHandler()
 	statuses := make([]int, len(forms))
-	start := make(chan struct{})
 	var ready, done sync.WaitGroup
 	ready.Add(len(forms))
 	for i, form := range forms {
@@ -36,15 +37,33 @@ func submitTogether(handler http.Handler, forms ...submission) []int {
 			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			w := httptest.NewRecorder()
 			ready.Done()
-			<-start
+			ready.Wait()
 			handler.ServeHTTP(w, r)
 			statuses[i] = w.Code
 		})
 	}
-	ready.Wait()
-	close(start)
 	done.Wait()
 	return statuses
+}
+
+// mustSubmitTogether fails t if any concurrent form submission fails to redirect.
+func (app *App) mustSubmitTogether(t *testing.T, forms ...submission) {
+	t.Helper()
+	for i, status := range app.submitTogether(forms...) {
+		if status != http.StatusSeeOther {
+			t.Errorf("submission %d (%s): got %d, want 303", i, forms[i].path, status)
+		}
+	}
+}
+
+// checkDuplicateSubmission submits form twice concurrently and fails t unless exactly one succeeds.
+func (app *App) checkDuplicateSubmission(t *testing.T, form submission) {
+	t.Helper()
+	statuses := app.submitTogether(form, form)
+	slices.Sort(statuses)
+	if statuses[0] != http.StatusSeeOther || statuses[1] != http.StatusUnprocessableEntity {
+		t.Fatalf("%s: got statuses %v, want one 303 and one 422", form.path, statuses)
+	}
 }
 
 // TestConcurrentExpenses checks distinct expenses and a budget submitted to
@@ -59,11 +78,7 @@ func TestConcurrentExpenses(t *testing.T) {
 			"amount": {"0.29"}, "category_id": {"2"},
 		}})
 	}
-	for i, status := range submitTogether(app.newHandler(), forms...) {
-		if status != http.StatusSeeOther {
-			t.Errorf("submission %d (%s): got %d, want 303", i, forms[i].path, status)
-		}
-	}
+	app.mustSubmitTogether(t, forms...)
 	var rows, names, cents int
 	if err := app.db.QueryRow("SELECT COUNT(*), COUNT(DISTINCT name), COALESCE(SUM(amount_cents),0) FROM expense_items").Scan(&rows, &names, &cents); err != nil {
 		t.Fatal(err)
@@ -74,8 +89,7 @@ func TestConcurrentExpenses(t *testing.T) {
 	app.checkBalance(t, "simultaneous saves", month, 36, 0)
 }
 
-// TestConcurrentMovesAndDeletes checks transactions that read the old month
-// before writing keep both months consistent with the surviving expenses.
+// TestConcurrentMovesAndDeletes checks both months reflect the surviving expenses.
 func TestConcurrentMovesAndDeletes(t *testing.T) {
 	app := newTestApp(t)
 	source, destination := currentMonth(), earlierMonth()
@@ -95,11 +109,7 @@ func TestConcurrentMovesAndDeletes(t *testing.T) {
 		values.Set("amount", "0.33")
 		forms = append(forms, submission{"/edit-expense-item", values})
 	}
-	for i, status := range submitTogether(app.newHandler(), forms...) {
-		if status != http.StatusSeeOther {
-			t.Errorf("submission %d (%s): got %d, want 303", i, forms[i].path, status)
-		}
-	}
+	app.mustSubmitTogether(t, forms...)
 	if n := app.countRows(t, "expense_items"); n != 4 {
 		t.Errorf("got %d surviving expenses, want 4", n)
 	}
@@ -111,13 +121,9 @@ func TestConcurrentMovesAndDeletes(t *testing.T) {
 // one field error whichever request reaches SQLite first.
 func TestConcurrentCategoryCreation(t *testing.T) {
 	app := newTestApp(t)
-	form := submission{"/add-category", url.Values{"name": {"Travel"}}}
-	status := submitTogether(app.newHandler(), form, form)
-	if status[0] == http.StatusUnprocessableEntity {
-		status[0], status[1] = status[1], status[0]
-	}
-	if status[0] != http.StatusSeeOther || status[1] != http.StatusUnprocessableEntity || app.countRows(t, "categories WHERE name='Travel'") != 1 {
-		t.Errorf("expected one category and one duplicate error, got statuses %v", status)
+	app.checkDuplicateSubmission(t, submission{"/add-category", url.Values{"name": {"Travel"}}})
+	if n := app.countRows(t, "categories WHERE name='Travel'"); n != 1 {
+		t.Errorf("got %d Travel categories, want 1", n)
 	}
 }
 
@@ -127,7 +133,7 @@ func TestConcurrentCategoryDeletion(t *testing.T) {
 	app := newTestApp(t)
 	month := currentMonth()
 	values := app.addExpense(t, month, "Lunch", "0.29", 2)
-	status := submitTogether(app.newHandler(),
+	status := app.submitTogether(
 		submission{"/delete-category", url.Values{"id": {"2"}}},
 		submission{"/add-expense-item", values},
 	)
@@ -170,20 +176,14 @@ func TestConcurrentExpenseEdits(t *testing.T) {
 	app := newTestApp(t)
 	months := []string{currentMonth(), earlierMonth(), monthSlots(time.Now())[4].Start.Format("2006-01")}
 	var forms []submission
-	for i, month := range months {
-		values := url.Values{"name": {"Fare"}, "timestamp": {month + "-01T12:00"}, "category_id": {"2"}, "amount": {strconv.Itoa(i + 1)}}
-		if i == 0 {
-			mustPost(t, app.addExpenseItemHandler, values)
-			continue
-		}
-		values.Set("id", "1")
-		forms = append(forms, submission{"/edit-expense-item", values})
+	app.addExpense(t, months[0], "Fare", "1", 2)
+	for i, month := range months[1:] {
+		forms = append(forms, submission{"/edit-expense-item", url.Values{
+			"id": {"1"}, "name": {"Fare"}, "timestamp": {month + "-01T12:00"},
+			"category_id": {"2"}, "amount": {strconv.Itoa(i + 2)},
+		}})
 	}
-	for _, status := range submitTogether(app.newHandler(), forms...) {
-		if status != http.StatusSeeOther {
-			t.Errorf("edit returned %d, want 303", status)
-		}
-	}
+	app.mustSubmitTogether(t, forms...)
 	saved, err := loadExpenseForm(app.db, 1)
 	if err != nil {
 		t.Fatal(err)
@@ -310,16 +310,9 @@ func TestConcurrentExpenseReplay(t *testing.T) {
 		"name": {"Lunch"}, "timestamp": {month + "-01T12:00"}, "category_id": {"2"},
 		"amount": {"12.50"}, "submission_id": {expenseSubmissionID(t, app.getHome(t))},
 	}
-	form := submission{"/add-expense-item", values}
-	status := submitTogether(app.newHandler(), form, form)
-	if app.countRows(t, "expense_items") != 1 {
-		t.Fatalf("one form saved twice: %v", status)
-	}
-	if status[0] == http.StatusUnprocessableEntity {
-		status[0], status[1] = status[1], status[0]
-	}
-	if status[0] != http.StatusSeeOther || status[1] != http.StatusUnprocessableEntity {
-		t.Fatalf("unexpected statuses: %v", status)
+	app.checkDuplicateSubmission(t, submission{"/add-expense-item", values})
+	if n := app.countRows(t, "expense_items"); n != 1 {
+		t.Fatalf("got %d expenses after duplicate submission, want 1", n)
 	}
 	replay := post(app.addExpenseItemHandler, values)
 	if replay.Code != http.StatusUnprocessableEntity || !strings.Contains(replay.Body.String(), "This form was already used") {
