@@ -3,6 +3,7 @@
 package internal
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -28,7 +29,21 @@ func TestBrowserMonthHistory(t *testing.T) {
 	b.moveHistory(-1)
 	b.wait(`document.querySelector('#month-form select')?.selectedIndex === 0 && !!document.querySelector('#expense-1')`)
 	b.moveHistory(1)
-	b.wait(previous)
+	// Chrome can stall an in-page poll after restoring a cached page.
+	// Re-evaluate from Go so the timeout stays independent of the page.
+	ctx, cancel := context.WithTimeout(b.ctx, 5*time.Second)
+	defer cancel()
+	for {
+		restored, err := chromedp.Run(ctx, chromedp.Evaluate[bool](previous))
+		if err == nil && restored {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("forward navigation did not restore the previous month: %s (last evaluation error: %v)", previous, err)
+		case <-time.After(25 * time.Millisecond):
+		}
+	}
 }
 
 // TestBrowserNoJavaScript verifies the month selector's manual submit fallback.
