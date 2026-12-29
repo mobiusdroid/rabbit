@@ -61,12 +61,13 @@ func TestEditCategory(t *testing.T) {
 		wantStatus         int
 		wantError          string
 	}{
-		"renamed":        {"2", "Meals", "Meals", http.StatusSeeOther, ""},
-		"same name":      {"2", "Food", "Food", http.StatusSeeOther, ""},
-		"blank name":     {"2", " ", "Food", http.StatusUnprocessableEntity, "This field is required."},
-		"name taken":     {"2", "Uncategorized", "Food", http.StatusUnprocessableEntity, "A category with this name already exists."},
-		"unknown ID":     {"999", "Meals", "Food", http.StatusNotFound, ""},
-		"non-numeric ID": {"x", "Meals", "Food", http.StatusBadRequest, ""},
+		"renamed":             {"2", "Meals", "Meals", http.StatusSeeOther, ""},
+		"same name":           {"2", "Food", "Food", http.StatusSeeOther, ""},
+		"blank name":          {"2", " ", "Food", http.StatusUnprocessableEntity, "This field is required."},
+		"name taken":          {"2", "Uncategorized", "Food", http.StatusUnprocessableEntity, "A category with this name already exists."},
+		"missing and invalid": {"999", "", "Food", http.StatusNotFound, ""},
+		"unknown ID":          {"999", "Meals", "Food", http.StatusNotFound, ""},
+		"non-numeric ID":      {"x", "Meals", "Food", http.StatusBadRequest, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			app := newTestApp(t)

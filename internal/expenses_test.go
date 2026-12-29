@@ -174,10 +174,11 @@ func TestEditExpenseItem(t *testing.T) {
 		id, amount string
 		wantStatus int
 	}{
-		"valid":          {"1", "9.99", http.StatusSeeOther},
-		"invalid amount": {"1", "-1", http.StatusUnprocessableEntity},
-		"unknown ID":     {"999", "9.99", http.StatusNotFound},
-		"non-numeric ID": {"x", "9.99", http.StatusBadRequest},
+		"valid":               {"1", "9.99", http.StatusSeeOther},
+		"invalid amount":      {"1", "-1", http.StatusUnprocessableEntity},
+		"missing and invalid": {"999", "-1", http.StatusNotFound},
+		"unknown ID":          {"999", "9.99", http.StatusNotFound},
+		"non-numeric ID":      {"x", "9.99", http.StatusBadRequest},
 	} {
 		t.Run(name, func(t *testing.T) {
 			app := newTestApp(t)

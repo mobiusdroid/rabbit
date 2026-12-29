@@ -147,20 +147,12 @@ func (app *App) editExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if r.Method != http.MethodPost {
-		if id == 0 {
-			http.Error(w, "Expense item not found", http.StatusNotFound)
-			return
-		}
-		app.renderHome(w, r, http.StatusOK, HomePage{Month: month, EditForm: ExpenseForm{ID: id}})
-		return
-	}
-	_, err = loadExpenseForm(app.db, id)
-	if errors.Is(err, sql.ErrNoRows) {
+	if id == 0 {
 		http.Error(w, "Expense item not found", http.StatusNotFound)
 		return
-	} else if err != nil {
-		serverError(w, "load expense", err)
+	}
+	if r.Method != http.MethodPost {
+		app.renderHome(w, r, http.StatusOK, HomePage{Month: month, EditForm: ExpenseForm{ID: id}})
 		return
 	}
 

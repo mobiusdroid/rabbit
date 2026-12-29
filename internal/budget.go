@@ -1,8 +1,6 @@
 package internal
 
 import (
-	"database/sql"
-	"errors"
 	"net/http"
 	"strings"
 )
@@ -11,17 +9,6 @@ import (
 type BudgetForm struct {
 	Amount string
 	Errors FormErrors
-}
-
-// loadBudget queries db for the budget for month, given as YYYY-MM. The result is
-// invalid if the month has no explicit budget, and the error is non-nil only if the query fails.
-func loadBudget(db dbReader, month string) (sql.Null[Money], error) {
-	var budget sql.Null[Money]
-	err := db.QueryRow("SELECT amount_cents FROM monthly_budget WHERE month = ? AND has_budget", month).Scan(&budget)
-	if errors.Is(err, sql.ErrNoRows) {
-		return budget, nil
-	}
-	return budget, err
 }
 
 // setBudgetHandler saves the submitted amount from r as the budget of the

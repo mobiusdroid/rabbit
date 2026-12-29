@@ -17,8 +17,6 @@ type Category struct {
 	ID          int
 	Name        string
 	Description string
-	HexColor    string
-	Slug        string
 	IsDefault   bool
 	ItemCount   int
 	Items       []ExpenseItem
@@ -101,27 +99,18 @@ func (app *App) editCategoryHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if r.Method != http.MethodPost {
-		if id == 0 {
-			http.Error(w, "Category not found", http.StatusNotFound)
-			return
-		}
-		app.renderHome(w, r, http.StatusOK, HomePage{Month: month, CategoryEditForm: CategoryForm{ID: id}})
-		return
-	}
-	_, err = loadCategoryForm(app.db, id)
-	if errors.Is(err, sql.ErrNoRows) {
+	if id == 0 {
 		http.Error(w, "Category not found", http.StatusNotFound)
 		return
-	} else if err != nil {
-		serverError(w, "load category", err)
+	}
+	if r.Method != http.MethodPost {
+		app.renderHome(w, r, http.StatusOK, HomePage{Month: month, CategoryEditForm: CategoryForm{ID: id}})
 		return
 	}
 
 	form := newCategoryForm(r)
 	form.ID = id
 	if len(form.Errors) == 0 {
-		// A concurrent deletion can invalidate the lookup that populated the form.
 		err := app.db.QueryRow("UPDATE categories SET name = ?, description = ? WHERE id = ? RETURNING id",
 			form.Name, form.Description, id).Scan(&form.ID)
 		if errors.Is(err, sql.ErrNoRows) {

@@ -100,8 +100,8 @@ func TestMissingBudgetMonth(t *testing.T) {
 		if w := post(app.setBudgetHandler, values); w.Code != http.StatusBadRequest {
 			t.Errorf("got status %d, want 400", w.Code)
 		}
-		if b, err := loadBudget(app.db, currentMonth()); err != nil || !b.Valid || b.V != 7500 {
-			t.Fatalf("got budget %v, %v, want 7500 cents", b, err)
+		if !strings.Contains(app.getHome(), "of $75.00 budget") {
+			t.Fatal("missing month changed the current budget")
 		}
 	}
 }
@@ -113,9 +113,6 @@ func TestZeroBudget(t *testing.T) {
 	post(app.addExpenseItemHandler, url.Values{
 		"name": {"Lunch"}, "timestamp": {month + "-01T12:00"}, "amount": {"20"}, "category_id": {"1"},
 	})
-	if b, err := loadBudget(app.db, month); err != nil || b.Valid {
-		t.Errorf("got budget %v, %v, want unset", b, err)
-	}
 	if home := app.getHome(); strings.Contains(home, "over budget</strong>") || !strings.Contains(home, "<td>None</td>") ||
 		!strings.Contains(home, "<td>$20.00</td>") {
 		t.Error("unbudgeted spending should appear without a deficit")

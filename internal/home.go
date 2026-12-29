@@ -94,8 +94,8 @@ func (app *App) renderHome(w http.ResponseWriter, r *http.Request, status int, p
 	}
 	defer tx.Rollback()
 
-	if status == http.StatusOK && page.EditForm.ID != 0 {
-		page.EditForm, err = loadExpenseForm(tx, page.EditForm.ID)
+	if page.EditForm.ID != 0 {
+		saved, err := loadExpenseForm(tx, page.EditForm.ID)
 		if errors.Is(err, sql.ErrNoRows) {
 			http.Error(w, "Expense item not found", http.StatusNotFound)
 			return
@@ -104,9 +104,12 @@ func (app *App) renderHome(w http.ResponseWriter, r *http.Request, status int, p
 			serverError(w, "load expense", err)
 			return
 		}
+		if status == http.StatusOK {
+			page.EditForm = saved
+		}
 	}
-	if status == http.StatusOK && page.CategoryEditForm.ID != 0 {
-		page.CategoryEditForm, err = loadCategoryForm(tx, page.CategoryEditForm.ID)
+	if page.CategoryEditForm.ID != 0 {
+		saved, err := loadCategoryForm(tx, page.CategoryEditForm.ID)
 		if errors.Is(err, sql.ErrNoRows) {
 			http.Error(w, "Category not found", http.StatusNotFound)
 			return
@@ -114,6 +117,9 @@ func (app *App) renderHome(w http.ResponseWriter, r *http.Request, status int, p
 		if err != nil {
 			serverError(w, "load category", err)
 			return
+		}
+		if status == http.StatusOK {
+			page.CategoryEditForm = saved
 		}
 	}
 
@@ -124,11 +130,6 @@ func (app *App) renderHome(w http.ResponseWriter, r *http.Request, status int, p
 	}
 
 	page.Categories = categories
-	page.Budget, err = loadBudget(tx, page.Month.Format("2006-01"))
-	if err != nil {
-		serverError(w, "load budget", err)
-		return
-	}
 	now := time.Now()
 	slots := monthSlots(now)
 	months, err := loadHistory(tx, slots)
@@ -154,6 +155,12 @@ func (app *App) renderHome(w http.ResponseWriter, r *http.Request, status int, p
 		}
 	}
 
+	for _, m := range months {
+		if m.Start.Equal(page.Month) && m.HasBudget {
+			page.Budget = sql.Null[Money]{V: m.Budget, Valid: true}
+			break
+		}
+	}
 	if page.Budget.Valid {
 		page.Remaining = page.Budget.V - page.MonthTotal
 		if page.BudgetForm.Errors == nil {

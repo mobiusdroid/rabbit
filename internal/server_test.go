@@ -37,10 +37,10 @@ func TestServerErrors(t *testing.T) {
 	for _, tc := range []struct{ path, operation string }{
 		{"/", "begin page snapshot"},
 		{"/add-category", "add category"},
-		{"/edit-category", "load category"},
+		{"/edit-category", "edit category"},
 		{"/delete-category", "delete category"},
 		{"/add-expense-item", "validate new expense"},
-		{"/edit-expense-item", "load expense"},
+		{"/edit-expense-item", "validate edited expense"},
 		{"/delete-expense-item", "delete expense"},
 		{"/set-budget", "save budget"},
 	} {

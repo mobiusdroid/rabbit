@@ -161,7 +161,7 @@ func TestConcurrentCategoryDeletion(t *testing.T) {
 }
 
 // TestCategoryEditAfterDeletion checks an edit cannot report success when
-// the row vanishes between the initial form lookup and the update.
+// the row vanishes before the update takes effect.
 func TestCategoryEditAfterDeletion(t *testing.T) {
 	app := newTestApp(t)
 	// Force a zero-row update without depending on which goroutine SQLite schedules first.
