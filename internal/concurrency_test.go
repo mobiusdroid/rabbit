@@ -80,16 +80,11 @@ func TestConcurrentMovesAndDeletes(t *testing.T) {
 	app := newTestApp(t)
 	source, destination := currentMonth(), earlierMonth()
 	for _, month := range []string{source, destination} {
-		if w := post(app.setBudgetHandler, url.Values{"month": {month}, "amount": {"1"}}); w.Code != http.StatusSeeOther {
-			t.Fatal(w.Code)
-		}
+		app.setBudget(t, month, "1")
 	}
 	var forms []submission
 	for i := 1; i <= 8; i++ {
-		values := url.Values{"name": {"Bus"}, "amount": {"1"}, "category_id": {"2"}, "timestamp": {source + "-01T12:00"}}
-		if w := post(app.addExpenseItemHandler, values); w.Code != http.StatusSeeOther {
-			t.Fatal(w.Code)
-		}
+		values := app.addExpense(t, source, "Bus", "1", 2)
 		id := strconv.Itoa(i)
 		if i%2 == 0 {
 			forms = append(forms, submission{"/delete-expense-item", url.Values{"id": {id}}})
@@ -131,10 +126,7 @@ func TestConcurrentCategoryCreation(t *testing.T) {
 func TestConcurrentCategoryDeletion(t *testing.T) {
 	app := newTestApp(t)
 	month := currentMonth()
-	values := url.Values{"name": {"Lunch"}, "timestamp": {month + "-01T12:00"}, "amount": {"0.29"}, "category_id": {"2"}}
-	if w := post(app.addExpenseItemHandler, values); w.Code != http.StatusSeeOther {
-		t.Fatal(w.Code)
-	}
+	values := app.addExpense(t, month, "Lunch", "0.29", 2)
 	status := submitTogether(app.newHandler(),
 		submission{"/delete-category", url.Values{"id": {"2"}}},
 		submission{"/add-expense-item", values},
@@ -183,9 +175,7 @@ func TestConcurrentExpenseEdits(t *testing.T) {
 	for i, month := range months {
 		values := url.Values{"name": {"Fare"}, "timestamp": {month + "-01T12:00"}, "category_id": {"2"}, "amount": {strconv.Itoa(i + 1)}}
 		if i == 0 {
-			if w := post(app.addExpenseItemHandler, values); w.Code != http.StatusSeeOther {
-				t.Fatal(w.Code)
-			}
+			mustPost(t, app.addExpenseItemHandler, values)
 			continue
 		}
 		values.Set("id", "1")
@@ -272,10 +262,7 @@ func TestConcurrentPageSnapshot(t *testing.T) {
 				t.Fatal(err)
 			}
 			writer := &App{db: db}
-			values := url.Values{"name": {"Lunch"}, "timestamp": {currentMonth() + "-02T12:00"}, "amount": {"12.34"}, "category_id": {"1"}}
-			if w := post(writer.addExpenseItemHandler, values); w.Code != http.StatusSeeOther {
-				t.Fatal(w.Code)
-			}
+			values := writer.addExpense(t, currentMonth(), "Lunch", "12.34", 1)
 			base, err := sqlite.NewConnector(file + "?_txlock=immediate")
 			if err != nil {
 				t.Fatal(err)
@@ -352,9 +339,7 @@ func TestConcurrentExpenseReplay(t *testing.T) {
 		t.Fatal("replayed form did not explain why the second save was rejected")
 	}
 	values.Set("submission_id", expenseSubmissionID(t, replay.Body.String()))
-	if w := post(app.addExpenseItemHandler, values); w.Code != http.StatusSeeOther {
-		t.Fatal(w.Code)
-	}
+	mustPost(t, app.addExpenseItemHandler, values)
 	if spent := app.historyMonth(t, month).Spent; spent != 2500 {
 		t.Fatalf("got %d cents, want 2500", spent)
 	}

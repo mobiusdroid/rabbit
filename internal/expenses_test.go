@@ -70,7 +70,7 @@ func TestAddExpenseItem(t *testing.T) {
 func TestSavedExpenseIsShown(t *testing.T) {
 	app := newTestApp(t)
 	now := time.Now()
-	post(app.addExpenseItemHandler, url.Values{
+	mustPost(t, app.addExpenseItemHandler, url.Values{
 		"name": {"Lunch"}, "timestamp": {now.Format("2006-01-02T15:04")}, "amount": {".5"}, "category_id": {"1"},
 	})
 	w := httptest.NewRecorder()
@@ -97,9 +97,7 @@ func TestDeleteExpenseItem(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			app := newTestApp(t)
 			for _, item := range []string{"Lunch", "Dinner"} {
-				post(app.addExpenseItemHandler, url.Values{
-					"name": {item}, "timestamp": {time.Now().Format("2006-01-02T15:04")}, "amount": {"5"}, "category_id": {"1"},
-				})
+				app.addExpense(t, currentMonth(), item, "5", 1)
 			}
 			if w := post(app.deleteExpenseItemHandler, url.Values{"id": {tc.id}}); w.Code != tc.wantStatus {
 				t.Errorf("got status %d, want %d", w.Code, tc.wantStatus)
@@ -118,11 +116,9 @@ func TestDeleteExpenseItem(t *testing.T) {
 // that the date inputs are limited to the same range.
 func TestEditCannotMoveExpenseOutOfRange(t *testing.T) {
 	app := newTestApp(t)
-	saved := url.Values{
-		"id": {"1"}, "name": {"Lunch"}, "timestamp": {currentMonth() + "-01T10:00"}, "amount": {"5"}, "category_id": {"2"},
-	}
-	post(app.addExpenseItemHandler, saved)
+	saved := app.addExpense(t, currentMonth(), "Lunch", "5", 2)
 	moved := maps.Clone(saved)
+	moved.Set("id", "1")
 	moved.Set("timestamp", "2024-05-01T10:00")
 	w := post(app.editExpenseItemHandler, moved)
 	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), `<small id="edit-timestamp-error">Enter a date from `) {
@@ -142,7 +138,7 @@ func TestEditCannotMoveExpenseOutOfRange(t *testing.T) {
 func TestEditFormIsFilledIn(t *testing.T) {
 	app := newTestApp(t)
 	timestamp := time.Now().Format("2006-01-02T15:04")
-	post(app.addExpenseItemHandler, url.Values{
+	mustPost(t, app.addExpenseItemHandler, url.Values{
 		"name": {"Lunch"}, "description": {"Soup"}, "timestamp": {timestamp}, "amount": {"5.5"}, "category_id": {"1"},
 	})
 	for id, wantStatus := range map[string]int{"1": http.StatusOK, "999": http.StatusNotFound, "x": http.StatusBadRequest} {
@@ -182,14 +178,12 @@ func TestEditExpenseItem(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			app := newTestApp(t)
-			timestamp := time.Now().Format("2006-01-02T15:04")
+			month := currentMonth()
 			if _, err := app.db.Exec("INSERT INTO categories (name) VALUES ('Travel')"); err != nil {
 				t.Fatal(err)
 			}
 			for range 2 {
-				post(app.addExpenseItemHandler, url.Values{
-					"name": {"Lunch"}, "timestamp": {timestamp}, "amount": {"5"}, "category_id": {"1"},
-				})
+				app.addExpense(t, month, "Lunch", "5", 1)
 			}
 			w := post(app.editExpenseItemHandler, url.Values{
 				"id": {tc.id}, "name": {"Train"}, "description": {"Return"}, "timestamp": {earlierMonth() + "-27T08:00"},
@@ -205,7 +199,7 @@ func TestEditExpenseItem(t *testing.T) {
 					}
 				}
 			}
-			original := ExpenseForm{ID: 1, Name: "Lunch", Timestamp: timestamp, Amount: "5.00", CategoryID: 1}
+			original := ExpenseForm{ID: 1, Name: "Lunch", Timestamp: month + "-01T00:00", Amount: "5.00", CategoryID: 1}
 			want := original
 			if tc.wantStatus == http.StatusSeeOther {
 				want = ExpenseForm{ID: 1, Name: "Train", Description: "Return", Timestamp: earlierMonth() + "-27T08:00", Amount: "9.99", CategoryID: 2}
@@ -227,13 +221,8 @@ func TestCategoryDisappearsDuringSave(t *testing.T) {
 	for _, operation := range []string{"INSERT", "UPDATE"} {
 		t.Run(operation, func(t *testing.T) {
 			app := newTestApp(t)
-			values := url.Values{
-				"name": {"Lunch"}, "timestamp": {currentMonth() + "-01T12:00"}, "amount": {"5"}, "category_id": {"1"},
-			}
-			if w := post(app.addExpenseItemHandler, values); w.Code != http.StatusSeeOther {
-				t.Fatal(w.Code)
-			}
-			post(app.setBudgetHandler, url.Values{"month": {currentMonth()}, "amount": {"10"}})
+			values := app.addExpense(t, currentMonth(), "Lunch", "5", 1)
+			app.setBudget(t, currentMonth(), "10")
 			handler := app.addExpenseItemHandler
 			if operation == "UPDATE" {
 				handler = app.editExpenseItemHandler
@@ -269,9 +258,7 @@ func TestExpenseTimestampRoundTrip(t *testing.T) {
 			values := url.Values{
 				"name": {"Lunch"}, "timestamp": {stamp}, "amount": {"5"}, "category_id": {"2"},
 			}
-			if w := post(app.addExpenseItemHandler, values); w.Code != http.StatusSeeOther {
-				t.Fatalf("add returned %d", w.Code)
-			}
+			mustPost(t, app.addExpenseItemHandler, values)
 			form, err := loadExpenseForm(app.db, 1)
 			if err != nil {
 				t.Fatal(err)
@@ -279,9 +266,7 @@ func TestExpenseTimestampRoundTrip(t *testing.T) {
 			values.Set("id", "1")
 			values.Set("timestamp", form.Timestamp)
 			values.Set("amount", "6")
-			if w := post(app.editExpenseItemHandler, values); w.Code != http.StatusSeeOther {
-				t.Fatalf("edit returned %d", w.Code)
-			}
+			mustPost(t, app.editExpenseItemHandler, values)
 			var saved string
 			if err := app.db.QueryRow("SELECT CAST(timestamp AS TEXT) FROM expense_items WHERE id=1").Scan(&saved); err != nil {
 				t.Fatal(err)

@@ -1,7 +1,6 @@
 package internal
 
 import (
-	"net/url"
 	"reflect"
 	"strings"
 	"testing"
@@ -112,9 +111,7 @@ func TestCategoryTrendIsShown(t *testing.T) {
 	if strings.Contains(app.getHome(), `class="trend-end"`) {
 		t.Error("empty page should not show any lines")
 	}
-	post(app.addExpenseItemHandler, url.Values{
-		"name": {"Gum"}, "timestamp": {currentMonth() + "-01T00:00"}, "amount": {"30"}, "category_id": {"2"},
-	})
+	app.addExpense(t, currentMonth(), "Gum", "30", 2)
 	home := app.getHome()
 	for _, want := range []string{`<i class="series-key series-1"></i>Food`, `<i class="series-key series-1"></i>Food</span> <span>$30.00</span>`} {
 		if !strings.Contains(home, want) {

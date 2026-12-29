@@ -39,9 +39,7 @@ func TestOversizedFormIsRejected(t *testing.T) {
 // TestDeleteIgnoresGet checks that following a link cannot delete an item.
 func TestDeleteIgnoresGet(t *testing.T) {
 	app := newTestApp(t)
-	post(app.addExpenseItemHandler, url.Values{
-		"name": {"Lunch"}, "timestamp": {earlierMonth() + "-28T12:48"}, "amount": {"5"}, "category_id": {"1"},
-	})
+	app.addExpense(t, earlierMonth(), "Lunch", "5", 1)
 	app.deleteExpenseItemHandler(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/delete-expense-item?id=1", nil))
 	if n := app.countRows(t, "expense_items"); n != 1 {
 		t.Errorf("got %d expense items, want 1", n)

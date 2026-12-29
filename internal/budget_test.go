@@ -12,9 +12,7 @@ import (
 func TestSetBudget(t *testing.T) {
 	app := newTestApp(t)
 	for _, amount := range []string{"100", "250.50"} {
-		if w := post(app.setBudgetHandler, url.Values{"month": {currentMonth()}, "amount": {amount}}); w.Code != http.StatusSeeOther {
-			t.Fatalf("got status %d, want %d", w.Code, http.StatusSeeOther)
-		}
+		app.setBudget(t, currentMonth(), amount)
 	}
 	var month string
 	var amount Money
@@ -32,7 +30,7 @@ func TestSetBudget(t *testing.T) {
 // TestInvalidBudgetIsRejected checks bad input is redisplayed and the saved budget kept.
 func TestInvalidBudgetIsRejected(t *testing.T) {
 	app := newTestApp(t)
-	post(app.setBudgetHandler, url.Values{"month": {currentMonth()}, "amount": {"100"}})
+	app.setBudget(t, currentMonth(), "100")
 	w := post(app.setBudgetHandler, url.Values{"month": {currentMonth()}, "amount": {"-5"}})
 	if w.Code != http.StatusUnprocessableEntity {
 		t.Errorf("got status %d, want %d", w.Code, http.StatusUnprocessableEntity)
@@ -56,11 +54,9 @@ func TestBudgetSummary(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			app := newTestApp(t)
 			for _, amount := range []string{"0.1", "0.2"} {
-				post(app.addExpenseItemHandler, url.Values{
-					"name": {"Gum"}, "timestamp": {time.Now().Format("2006-01-02T15:04")}, "amount": {amount}, "category_id": {"1"},
-				})
+				app.addExpense(t, currentMonth(), "Gum", amount, 1)
 			}
-			post(app.setBudgetHandler, url.Values{"month": {currentMonth()}, "amount": {tc.budget}})
+			app.setBudget(t, currentMonth(), tc.budget)
 			if !strings.Contains(app.getHome(), tc.want) {
 				t.Errorf("page is missing %q", tc.want)
 			}
@@ -95,7 +91,7 @@ func TestBudgetForUnknownMonthIsRefused(t *testing.T) {
 // TestMissingBudgetMonth checks that an omitted or empty month cannot overwrite the current budget.
 func TestMissingBudgetMonth(t *testing.T) {
 	app := newTestApp(t)
-	post(app.setBudgetHandler, url.Values{"month": {currentMonth()}, "amount": {"75"}})
+	app.setBudget(t, currentMonth(), "75")
 	for _, values := range []url.Values{{"amount": {"5"}}, {"month": {""}, "amount": {"5"}}} {
 		if w := post(app.setBudgetHandler, values); w.Code != http.StatusBadRequest {
 			t.Errorf("got status %d, want 400", w.Code)
@@ -110,17 +106,13 @@ func TestMissingBudgetMonth(t *testing.T) {
 func TestZeroBudget(t *testing.T) {
 	app := newTestApp(t)
 	month := currentMonth()
-	post(app.addExpenseItemHandler, url.Values{
-		"name": {"Lunch"}, "timestamp": {month + "-01T12:00"}, "amount": {"20"}, "category_id": {"1"},
-	})
+	app.addExpense(t, month, "Lunch", "20", 1)
 	if home := app.getHome(); strings.Contains(home, "over budget</strong>") || !strings.Contains(home, "<td>None</td>") ||
 		!strings.Contains(home, "<td>$20.00</td>") {
 		t.Error("unbudgeted spending should appear without a deficit")
 	}
 	app.checkBalance(t, "unset", month, 0, 0)
-	if w := post(app.setBudgetHandler, url.Values{"month": {month}, "amount": {"0"}}); w.Code != http.StatusSeeOther {
-		t.Fatal(w.Code)
-	}
+	app.setBudget(t, month, "0")
 	app.checkBalance(t, "zero", month, 0, 2000)
 	home := app.getHome()
 	for _, want := range []string{"of $0.00 budget", "$20.00 over budget", `<path class="over"`, "<td>$0.00</td>", "Deficit</span> <span>$20.00</span>"} {
@@ -136,7 +128,7 @@ func TestZeroBudget(t *testing.T) {
 // TestZeroBudgetWithoutSpending checks a zero budget is visible even when the chart has no positive values.
 func TestZeroBudgetWithoutSpending(t *testing.T) {
 	app := newTestApp(t)
-	post(app.setBudgetHandler, url.Values{"month": {currentMonth()}, "amount": {"0"}})
+	app.setBudget(t, currentMonth(), "0")
 	if home := app.getHome(); !strings.Contains(home, "of $0.00 budget") || !strings.Contains(home, "<td>$0.00</td>") {
 		t.Error("missing zero budget in summary or history")
 	}

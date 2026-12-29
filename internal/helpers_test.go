@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -34,6 +35,32 @@ func post(handler http.HandlerFunc, values url.Values) *httptest.ResponseRecorde
 	w := httptest.NewRecorder()
 	handler(w, r)
 	return w
+}
+
+// mustPost submits values to handler and fails t unless the save redirects.
+func mustPost(t *testing.T, handler http.HandlerFunc, values url.Values) {
+	t.Helper()
+	if w := post(handler, values); w.Code != http.StatusSeeOther {
+		t.Fatalf("posting %v returned %d, want 303", values, w.Code)
+	}
+}
+
+// addExpense records name and amount under categoryID on the first day of month
+// (YYYY-MM). It fails t on rejection and returns the form for reuse in edits.
+func (app *App) addExpense(t *testing.T, month, name, amount string, categoryID int) url.Values {
+	t.Helper()
+	values := url.Values{
+		"name": {name}, "timestamp": {month + "-01T00:00"},
+		"amount": {amount}, "category_id": {strconv.Itoa(categoryID)},
+	}
+	mustPost(t, app.addExpenseItemHandler, values)
+	return values
+}
+
+// setBudget saves amount for month (YYYY-MM) and fails t if the form is rejected.
+func (app *App) setBudget(t *testing.T, month, amount string) {
+	t.Helper()
+	mustPost(t, app.setBudgetHandler, url.Values{"month": {month}, "amount": {amount}})
 }
 
 // getHome returns the rendered home page.

@@ -52,7 +52,7 @@ func TestPreviousMonth(t *testing.T) {
 	app := newTestApp(t)
 	start := monthSlots(time.Now())[8].Start
 	month, home := start.Format("2006-01"), "/?month="+start.Format("2006-01")
-	post(app.setBudgetHandler, url.Values{"month": {currentMonth()}, "amount": {"500"}})
+	app.setBudget(t, currentMonth(), "500")
 
 	expense := url.Values{
 		"id": {"1"}, "name": {"Old lunch"}, "timestamp": {month + "-28T10:00"}, "amount": {"30"}, "category_id": {"2"}, "month": {month},
@@ -88,11 +88,9 @@ func TestPreviousMonthIsShown(t *testing.T) {
 	start := monthSlots(time.Now())[8].Start
 	month := start.Format("2006-01")
 	for name, date := range map[string]string{"Old lunch": month, "New lunch": currentMonth()} {
-		post(app.addExpenseItemHandler, url.Values{
-			"name": {name}, "timestamp": {date + "-01T10:00"}, "amount": {"30"}, "category_id": {"2"},
-		})
+		app.addExpense(t, date, name, "30", 2)
 	}
-	post(app.setBudgetHandler, url.Values{"amount": {"75"}, "month": {month}})
+	app.setBudget(t, month, "75")
 
 	w := httptest.NewRecorder()
 	app.homeHandler(w, httptest.NewRequest(http.MethodGet, "/?month="+month, nil))
@@ -118,9 +116,7 @@ func TestEveryFormKeepsTheMonth(t *testing.T) {
 	app := newTestApp(t)
 	month := monthSlots(time.Now())[8].Start.Format("2006-01")
 	for range 2 {
-		post(app.addExpenseItemHandler, url.Values{
-			"name": {"Lunch"}, "timestamp": {month + "-01T10:00"}, "amount": {"30"}, "category_id": {"2"},
-		})
+		app.addExpense(t, month, "Lunch", "30", 2)
 	}
 	for path, handler := range map[string]http.HandlerFunc{
 		"/?": app.homeHandler, "/edit-expense-item?id=1&": app.editExpenseItemHandler, "/edit-category?id=2&": app.editCategoryHandler,

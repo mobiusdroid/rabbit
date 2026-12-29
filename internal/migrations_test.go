@@ -2,8 +2,6 @@ package internal
 
 import (
 	"database/sql"
-	"net/http"
-	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -143,10 +141,7 @@ func TestBudgetUpgrade(t *testing.T) {
 		}
 		if !explicit {
 			app := &App{db: conn}
-			w := post(app.setBudgetHandler, url.Values{"month": {month}, "amount": {"0"}})
-			if w.Code != http.StatusSeeOther {
-				t.Fatal(w.Code)
-			}
+			app.setBudget(t, month, "0")
 		}
 	}
 }

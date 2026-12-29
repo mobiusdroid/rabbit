@@ -90,12 +90,10 @@ func TestEditCategory(t *testing.T) {
 // even after it is renamed, and that balances do not change.
 func TestDeleteCategory(t *testing.T) {
 	app := newTestApp(t)
-	post(app.editCategoryHandler, url.Values{"id": {"1"}, "name": {"Other"}})
+	mustPost(t, app.editCategoryHandler, url.Values{"id": {"1"}, "name": {"Other"}})
 	for _, month := range []string{currentMonth(), earlierMonth()} {
-		post(app.setBudgetHandler, url.Values{"month": {month}, "amount": {"0"}})
-		post(app.addExpenseItemHandler, url.Values{
-			"name": {"Lunch"}, "timestamp": {month + "-01T00:00"}, "amount": {"5"}, "category_id": {"2"},
-		})
+		app.setBudget(t, month, "0")
+		app.addExpense(t, month, "Lunch", "5", 2)
 	}
 	if want := "Move 2 expenses from all months to &quot;Other&quot; and delete &quot;Food&quot;?"; !strings.Contains(app.getHome(), want) {
 		t.Errorf("page is missing %s", want)

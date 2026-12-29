@@ -1,7 +1,6 @@
 package internal
 
 import (
-	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -42,15 +41,13 @@ func TestHistoryIsShown(t *testing.T) {
 	if home := app.getHome(); !strings.Contains(home, "Nothing to show yet") || strings.Contains(home, `class="plot"`) {
 		t.Error("empty page should show a message instead of the chart")
 	}
-	post(app.addExpenseItemHandler, url.Values{
-		"name": {"Gum"}, "timestamp": {currentMonth() + "-01T00:00"}, "amount": {"30"}, "category_id": {"1"},
-	})
+	app.addExpense(t, currentMonth(), "Gum", "30", 1)
 	if home := app.getHome(); !strings.Contains(home, `<path class="no-budget"`) || strings.Contains(home, `class="budget-line"`) {
 		t.Error("a month without a budget should have a gray bar and no budget line")
 	} else if !strings.Contains(strings.Join(strings.Fields(home), " "), "<td>None</td> <td>$30.00</td> <td>–</td> <td>–</td>") {
 		t.Error("a month without a budget should show a dash as its deficit")
 	}
-	post(app.setBudgetHandler, url.Values{"month": {currentMonth()}, "amount": {"20"}})
+	app.setBudget(t, currentMonth(), "20")
 	home := app.getHome()
 	for _, want := range []string{`<path class="spent"`, `<path class="over"`, `class="budget-line"`, `<i class="over"></i>Deficit</span> <span>$10.00</span>`, "<td>$10.00</td>"} {
 		if !strings.Contains(home, want) {

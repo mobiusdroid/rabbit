@@ -1,8 +1,6 @@
 package internal
 
 import (
-	"net/http"
-	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -37,23 +35,16 @@ func TestMoney(t *testing.T) {
 func TestCentBalances(t *testing.T) {
 	app := newTestApp(t)
 	month := currentMonth()
-	post(app.setBudgetHandler, url.Values{"month": {month}, "amount": {".30"}})
-	values := url.Values{"name": {"Lunch"}, "category_id": {"2"}, "timestamp": {month + "-01T12:00"}}
-	for _, amount := range []string{".29", ".01"} {
-		values.Set("amount", amount)
-		if w := post(app.addExpenseItemHandler, values); w.Code != http.StatusSeeOther {
-			t.Fatal(w.Code)
-		}
-	}
+	app.setBudget(t, month, ".30")
+	app.addExpense(t, month, "Lunch", ".29", 2)
+	values := app.addExpense(t, month, "Lunch", ".01", 2)
 	app.checkBalance(t, "exact", month, 0, 0)
 	if form, err := loadExpenseForm(app.db, 1); err != nil || form.Amount != "0.29" {
 		t.Fatalf("edit form amount %q, %v", form.Amount, err)
 	}
 	values.Set("id", "2")
 	values.Set("amount", ".02")
-	if w := post(app.editExpenseItemHandler, values); w.Code != http.StatusSeeOther {
-		t.Fatal(w.Code)
-	}
+	mustPost(t, app.editExpenseItemHandler, values)
 	app.checkBalance(t, "edited", month, 0, 1)
 	slots := monthSlots(time.Now())
 	trends, _, err := loadCategoryTrends(app.db, slots)

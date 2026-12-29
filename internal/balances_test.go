@@ -46,34 +46,29 @@ func (app *App) checkBalance(t *testing.T, step, month string, wantSurplus, want
 func TestCalculatedBalance(t *testing.T) {
 	app := newTestApp(t)
 	month := currentMonth()
-	if w := post(app.setBudgetHandler, url.Values{"month": {earlierMonth()}, "amount": {"50"}}); w.Code != http.StatusSeeOther {
-		t.Fatal(w.Code)
-	}
-	expense := func(id, month, amount string) url.Values {
-		return url.Values{
-			"id": {id}, "name": {"Gum"}, "timestamp": {month + "-01T00:00"}, "amount": {amount}, "category_id": {"1"},
-		}
-	}
-
-	post(app.addExpenseItemHandler, expense("", month, "0.1"))
-	post(app.setBudgetHandler, url.Values{"month": {currentMonth()}, "amount": {"0.3"}})
+	app.setBudget(t, earlierMonth(), "50")
+	app.addExpense(t, month, "Gum", "0.1", 1)
+	app.setBudget(t, month, "0.3")
 	app.checkBalance(t, "set budget", month, 20, 0)
 	app.checkBalance(t, "set budget", earlierMonth(), 5000, 0)
 
-	post(app.addExpenseItemHandler, expense("", month, "0.2"))
+	app.addExpense(t, month, "Gum", "0.2", 1)
 	app.checkBalance(t, "spend exactly", month, 0, 0)
 
-	post(app.addExpenseItemHandler, expense("", month, "20"))
+	values := app.addExpense(t, month, "Gum", "20", 1)
 	app.checkBalance(t, "overspend", month, 0, 2000)
 
-	post(app.editExpenseItemHandler, expense("3", earlierMonth(), "60"))
+	values.Set("id", "3")
+	values.Set("timestamp", earlierMonth()+"-01T00:00")
+	values.Set("amount", "60")
+	mustPost(t, app.editExpenseItemHandler, values)
 	app.checkBalance(t, "move to another month", month, 0, 0)
 	app.checkBalance(t, "move to another month", earlierMonth(), 0, 1000)
 
-	post(app.deleteExpenseItemHandler, url.Values{"id": {"3"}})
+	mustPost(t, app.deleteExpenseItemHandler, url.Values{"id": {"3"}})
 	app.checkBalance(t, "delete", earlierMonth(), 5000, 0)
 
-	post(app.setBudgetHandler, url.Values{"month": {currentMonth()}, "amount": {"0.1"}})
+	app.setBudget(t, month, "0.1")
 	app.checkBalance(t, "lower budget", month, 0, 20)
 }
 
@@ -81,29 +76,22 @@ func TestCalculatedBalance(t *testing.T) {
 func TestExpenseWithoutBudget(t *testing.T) {
 	app := newTestApp(t)
 	month := currentMonth()
-	expense := func(month string) url.Values {
-		return url.Values{
-			"id": {"1"}, "name": {"Gum"}, "timestamp": {month + "-01T00:00"}, "amount": {"20"}, "category_id": {"1"},
-		}
-	}
-
-	post(app.addExpenseItemHandler, expense(month))
+	values := app.addExpense(t, month, "Gum", "20", 1)
 	app.checkBalance(t, "add", month, 0, 0)
 	if m := app.historyMonth(t, month); m.HasBudget || m.Spent != 2000 {
 		t.Errorf("unexpected unbudgeted spending: %+v", m)
 	}
 
-	post(app.setBudgetHandler, url.Values{"month": {currentMonth()}, "amount": {"100"}})
+	app.setBudget(t, month, "100")
 	app.checkBalance(t, "set budget", month, 8000, 0)
 
-	post(app.editExpenseItemHandler, expense(earlierMonth()))
+	values.Set("id", "1")
+	values.Set("timestamp", earlierMonth()+"-01T00:00")
+	mustPost(t, app.editExpenseItemHandler, values)
 	app.checkBalance(t, "move to another month", month, 10000, 0)
 	app.checkBalance(t, "move to another month", earlierMonth(), 0, 0)
 	for range 2 {
-		w := post(app.deleteExpenseItemHandler, url.Values{"id": {"1"}})
-		if w.Code != http.StatusSeeOther {
-			t.Fatalf("delete returned %d", w.Code)
-		}
+		mustPost(t, app.deleteExpenseItemHandler, url.Values{"id": {"1"}})
 	}
 	if m := app.historyMonth(t, earlierMonth()); m.HasBudget || m.Spent != 0 {
 		t.Errorf("unexpected history after deleting the last expense: %+v", m)
@@ -114,7 +102,7 @@ func TestExpenseWithoutBudget(t *testing.T) {
 func TestLiveSpending(t *testing.T) {
 	app := newTestApp(t)
 	month := currentMonth()
-	post(app.setBudgetHandler, url.Values{"month": {month}, "amount": {"10"}})
+	app.setBudget(t, month, "10")
 	if _, err := app.db.Exec(`INSERT INTO expense_items (name, timestamp, amount_cents, category_id)
 		VALUES ('Fare', ?1 || '-01T00:00', 650, 1), ('Lunch', ?1 || '-02T00:00', 400, 2)`, month); err != nil {
 		t.Fatal(err)
@@ -130,10 +118,8 @@ func TestLiveSpending(t *testing.T) {
 func TestBalanceMoveRollback(t *testing.T) {
 	app := newTestApp(t)
 	current, earlier := currentMonth(), earlierMonth()
-	values := url.Values{"id": {"1"}, "name": {"Lunch"}, "timestamp": {current + "-01T00:00"}, "amount": {"10"}, "category_id": {"1"}}
-	if w := post(app.addExpenseItemHandler, values); w.Code != http.StatusSeeOther {
-		t.Fatal(w.Code)
-	}
+	values := app.addExpense(t, current, "Lunch", "10", 1)
+	values.Set("id", "1")
 	if _, err := app.db.Exec(`CREATE TRIGGER fail_history BEFORE INSERT ON monthly_budget BEGIN SELECT RAISE(ABORT, 'failed history'); END`); err != nil {
 		t.Fatal(err)
 	}
