@@ -99,8 +99,8 @@ func TestUploadsAreRefused(t *testing.T) {
 	}
 }
 
-// TestSecurityHeadersAreSent checks every kind of response has them, even refusals.
-func TestSecurityHeadersAreSent(t *testing.T) {
+// TestResponseHeaders checks security and connection settings even on refusals.
+func TestResponseHeaders(t *testing.T) {
 	handler := newTestApp(t).newHandler()
 	for url, wantStatus := range map[string]int{
 		"http://localhost:8080/":                  http.StatusOK,
@@ -111,6 +111,9 @@ func TestSecurityHeadersAreSent(t *testing.T) {
 		w := serveRequest(handler, httptest.NewRequest(http.MethodGet, url, nil))
 		if w.Code != wantStatus {
 			t.Errorf("%s: got status %d, want %d", url, w.Code, wantStatus)
+		}
+		if got := w.Header().Get("Connection"); got != "close" {
+			t.Errorf("%s: got Connection %q, want close", url, got)
 		}
 		policy := w.Header().Get("Content-Security-Policy")
 		for _, want := range []string{"default-src 'none'", "script-src 'self';", "style-src 'self';", "frame-ancestors 'none'"} {

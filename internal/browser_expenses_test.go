@@ -4,6 +4,7 @@ package internal
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -37,14 +38,26 @@ func TestBrowserExpenseEditing(t *testing.T) {
 
 // TestBrowserFailedEdit ensures only an explicit retry can submit the edit again.
 func TestBrowserFailedEdit(t *testing.T) {
-	app := newTestApp(t).newHandler()
+	t.Run("unavailable", func(t *testing.T) { checkFailedEdit(t, false) })
+	t.Run("lost response", func(t *testing.T) { checkFailedEdit(t, true) })
+}
+
+// checkFailedEdit verifies the draft and retry behavior for t. If committed,
+// the server saves the edit before cutting the connection without sending headers.
+func checkFailedEdit(t *testing.T, committed bool) {
+	app := newTestApp(t)
+	handler := app.newHandler()
 	var attempts atomic.Int32
 	b := browserForHandler(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost && r.URL.Path == "/edit-expense-item" && attempts.Add(1) == 1 {
+			if committed {
+				handler.ServeHTTP(httptest.NewRecorder(), r)
+				panic(http.ErrAbortHandler)
+			}
 			http.Error(w, "Unavailable", http.StatusServiceUnavailable)
 			return
 		}
-		app.ServeHTTP(w, r)
+		handler.ServeHTTP(w, r)
 	}))
 	b.do(chromedp.Navigate(b.url))
 	b.addLunch()
@@ -52,13 +65,19 @@ func TestBrowserFailedEdit(t *testing.T) {
 	b.wait("!!document.querySelector('#edit-form')")
 	b.do(chromedp.SetValue(chromedp.CSS("#expense-1 [name=amount]"), "17.25"),
 		chromedp.Click(chromedp.CSS("#edit-form button")))
-	b.wait(`!!document.querySelector('#edit-form [role=alert]')`)
+	b.wait(`!!document.querySelector('#edit-form [role=alert]') || !document.querySelector('#edit-form')`)
 	if n := attempts.Load(); n != 1 {
 		t.Fatalf("one click sent %d edit requests", n)
+	}
+	if saved := app.countRows(t, "expense_items WHERE amount_cents=1725") == 1; saved != committed {
+		t.Fatalf("first edit saved = %v, want %v", saved, committed)
 	}
 	b.wait(`document.querySelector('#expense-1 [name=amount]')?.value === '17.25'`)
 	b.do(chromedp.Click(chromedp.CSS("#edit-form button")))
 	b.wait(`document.querySelector('#expense-1 .amount')?.textContent === '$17.25'`)
+	if n := attempts.Load(); n != 2 {
+		t.Fatalf("got %d requests after explicit retry, want 2", n)
+	}
 }
 
 // TestBrowserLatestEditWins holds an already received response until the newer edit is visible.

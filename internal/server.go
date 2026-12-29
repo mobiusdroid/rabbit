@@ -25,7 +25,7 @@ func (app *App) newHandler() http.Handler {
 	mux.HandleFunc("/delete-expense-item", app.deleteExpenseItemHandler)
 	mux.HandleFunc("/set-budget", app.setBudgetHandler)
 
-	return addSecurityHeaders(allowLocalhostOnly(http.NewCrossOriginProtection().Handler(refuseUploads(mux))))
+	return addResponseHeaders(allowLocalhostOnly(http.NewCrossOriginProtection().Handler(refuseUploads(mux))))
 }
 
 // serverError logs the failed operation and its cause err, then writes a generic

@@ -13,10 +13,12 @@ const contentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 
 	"img-src 'self' data:; connect-src 'self'; form-action 'self'; " +
 	"base-uri 'none'; frame-ancestors 'none'"
 
-// addSecurityHeaders returns a handler that tells browsers to limit what the responses
-// of next can do, and then passes every request to next.
-func addSecurityHeaders(next http.Handler) http.Handler {
+// addResponseHeaders wraps next with the browser security and connection settings.
+func addResponseHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Chrome can replay a POST on a reused connection if it receives no
+		// response headers. Any request could supply that connection, even a GET.
+		w.Header().Set("Connection", "close")
 		w.Header().Set("Content-Security-Policy", contentSecurityPolicy)
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		next.ServeHTTP(w, r)

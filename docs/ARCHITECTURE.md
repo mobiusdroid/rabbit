@@ -152,6 +152,13 @@ the entered values and a fresh ID. Separate forms can record identical purchases
 The ID stays with the expense until deletion. Older expenses and submissions
 without an ID use SQL NULL and do not participate in replay detection.
 
+Chrome can retry a POST on a reused HTTP/1.1 connection if the connection drops
+before any response headers arrive, even when SQLite already committed the change.
+Rabbit sends `Connection: close` on every response, including pages and static
+files, so the next POST starts on a fresh connection. This costs an extra local
+TCP handshake per request. The expense submission ID still protects against
+other replays of the same form.
+
 ## Who can connect
 
 There is no login, so three checks keep the data private to this computer:
@@ -161,11 +168,11 @@ There is no login, so three checks keep the data private to this computer:
   website could point its own domain at this computer and read the pages (DNS rebinding).
 - Go's `http.CrossOriginProtection` refuses form submissions coming from other websites.
 
-`App.newHandler()` wraps every route. Requests pass through security headers, the host
+`App.newHandler()` wraps every route. Requests pass through response headers, the host
 check, cross-origin protection and upload rejection in that order. Cross-origin
 protection lets every GET through, so a GET must never change data.
 
-`addSecurityHeaders()` adds a Content Security Policy to every response. Browsers then load
+`addResponseHeaders()` adds a Content Security Policy to every response. Browsers then load
 scripts and styles only from `static/`, and do not let other sites show the app in a frame.
 Inline scripts, `on...` attributes and `style` attributes are blocked, so scripts belong in
 `static/app.js` and styles in `static/style.css`.
@@ -309,7 +316,7 @@ Navigation API reports that a page load was canceled.
 
 The script renders validation errors from HTTP 422 responses in place. When a
 save response is missing or unusable, it leaves the edit open with a warning.
-Only the user can retry because the server may already have committed the change.
+The script leaves the retry to the user because the server may already have committed the change.
 
 ## Server errors
 
