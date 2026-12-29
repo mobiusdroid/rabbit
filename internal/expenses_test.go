@@ -164,7 +164,6 @@ func TestEditExpenseItem(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			app := newTestApp(t)
 			month := currentMonth()
-			mustExec(t, app.db, "INSERT INTO categories (name) VALUES ('Travel')")
 			for range 2 {
 				app.addExpense(t, month, "Lunch", "5", 1)
 			}

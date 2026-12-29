@@ -1,7 +1,7 @@
 package internal
 
 import (
-	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -33,74 +33,67 @@ func TestLoadCategoryTrends(t *testing.T) {
 	}
 	food := make([]Money, 12)
 	food[2], food[11] = 20, 10
-	if len(trends) != 2 || trends[0].Total != 0 || trends[1].Name != "Food" || !reflect.DeepEqual(trends[1].Spent, food) {
+	if len(trends) != 2 || trends[0].Total != 0 || trends[1].Name != "Food" || !slices.Equal(trends[1].Spent, food) {
 		t.Errorf("got %+v, want nothing for the default category and %v for Food", trends, food)
 	}
 }
 
-// TestLimitTrends checks small categories are combined and unused ones left out.
-func TestLimitTrends(t *testing.T) {
-	trend := func(name string, spent Money) CategoryTrend {
-		return CategoryTrend{Name: name, Spent: []Money{spent}, Total: spent}
+// testTrends returns categories named a, b, ... with each total spent in the first of two months.
+func testTrends(totals ...Money) []CategoryTrend {
+	trends := make([]CategoryTrend, len(totals))
+	for i, total := range totals {
+		trends[i] = CategoryTrend{Name: string(rune('a' + i)), Total: total, Spent: []Money{total, 0}}
 	}
-	few := limitTrends([]CategoryTrend{trend("unused", 0), trend("a", 5)})
-	if len(few) != 1 || few[0].Name != "a" || few[0].Color != 1 {
-		t.Errorf("got %+v, want only a, with the second color", few)
-	}
+	return trends
+}
 
-	var many []CategoryTrend
-	for i, spent := range []Money{3, 9, 9, 9, 1, 9, 9, 9, 9} {
-		many = append(many, trend(string(rune('a'+i)), spent))
+// TestLimitTrends checks unused categories reserve colors only when the palette fits.
+func TestLimitTrends(t *testing.T) {
+	few := limitTrends(testTrends(0, 5))
+	if len(few) != 1 || few[0].Name != "b" || few[0].Color != 1 {
+		t.Errorf("got %+v, want only b with the second color", few)
 	}
-	limited := limitTrends(many)
-	var names string
-	for _, trend := range limited[:len(limited)-1] {
-		names += trend.Name
+	got := limitTrends(testTrends(0, 1, 2, 3, 4, 5, 6, 7, 8))
+	if len(got) != 8 {
+		t.Fatalf("got %d lines, want 8", len(got))
 	}
-	others := limited[len(limited)-1]
-	if names != "bcdfghi" || others.Color != maxTrendLines || others.Spent[0] != 4 || others.Total != 4 {
-		t.Errorf("got %s and %+v, want bcdfghi and 4 for the rest", names, others)
+	for i, name := range "bcdefghi" {
+		if got[i].Name != string(name) || got[i].Color != i {
+			t.Errorf("got %q with color %d, want %q with color %d", got[i].Name, got[i].Color, name, i)
+		}
 	}
 }
 
-// TestLimitTrendsTiedCutoff checks that early ties cannot displace a larger, newer category.
-func TestLimitTrendsTiedCutoff(t *testing.T) {
-	var trends []CategoryTrend
-	for i, spent := range []Money{1, 1, 1, 1, 1, 1, 1, 1, 100} {
-		trends = append(trends, CategoryTrend{Name: string(rune('a' + i)), Total: spent, Spent: []Money{spent, 0}})
-	}
-	trends[7].Spent = []Money{0, 1}
-
+// checkGroupedTrends checks that limiting trends keeps names in order and groups the rest by month in spent.
+func checkGroupedTrends(t *testing.T, trends []CategoryTrend, names string, spent [2]Money) {
+	t.Helper()
 	got := limitTrends(trends)
 	if len(got) != 8 {
 		t.Fatalf("got %d lines, want 8", len(got))
 	}
-	for i, name := range []string{"a", "b", "c", "d", "e", "f", "i"} {
-		if got[i].Name != name {
+	for i, name := range names {
+		if got[i].Name != string(name) {
 			t.Errorf("line %d shows %q, want %q", i, got[i].Name, name)
 		}
 	}
 	others := got[7]
-	if others.Name != "All other categories" || others.Total != 2 || !reflect.DeepEqual(others.Spent, []Money{1, 1}) {
-		t.Errorf("got %+v, want only g and h combined", others)
+	if others.Name != "All other categories" || others.Color != maxTrendLines ||
+		others.Total != spent[0]+spent[1] || !slices.Equal(others.Spent, spent[:]) {
+		t.Errorf("got %+v, want remaining categories grouped as %v", others, spent)
 	}
 }
 
-// TestLimitTrendsEightActive checks that an unused category does not cost an active one its own line.
-func TestLimitTrendsEightActive(t *testing.T) {
-	var trends []CategoryTrend
-	for i := range 9 {
-		trends = append(trends, CategoryTrend{Name: string(rune('a' + i)), Total: Money(i), Spent: []Money{Money(i)}})
-	}
-	got := limitTrends(trends)
-	if len(got) != 8 {
-		t.Fatalf("got %d lines, want 8", len(got))
-	}
-	for i, trend := range got {
-		if trend.Name != trends[i+1].Name || trend.Color != i {
-			t.Errorf("got %q with color %d, want %q with color %d", trend.Name, trend.Color, trends[i+1].Name, i)
-		}
-	}
+// TestLimitTrendsGrouping checks the two smallest categories share one line.
+func TestLimitTrendsGrouping(t *testing.T) {
+	trends := testTrends(3, 9, 9, 9, 1, 9, 9, 9, 9)
+	checkGroupedTrends(t, trends, "bcdfghi", [2]Money{4, 0})
+}
+
+// TestLimitTrendsTiedCutoff checks early ties cannot displace a larger, newer category.
+func TestLimitTrendsTiedCutoff(t *testing.T) {
+	trends := testTrends(1, 1, 1, 1, 1, 1, 1, 1, 100)
+	trends[7].Spent = []Money{0, 1}
+	checkGroupedTrends(t, trends, "abcdefi", [2]Money{1, 1})
 }
 
 // TestCategoryTrendIsShown checks the chart appears on the page without a budget.
