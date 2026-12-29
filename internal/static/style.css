@@ -56,39 +56,30 @@ h2 {
     #expenses :is(tbody, tfoot) tr {
         display: grid;
         grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-areas:
+            "expense amount"
+            "date    actions";
         column-gap: 1rem;
         padding: 0.5rem 0;
-        border-bottom: 1px solid var(--pico-muted-border-color);
     }
-    #expenses tfoot tr {
-        border-bottom: 0;
+    #expenses tbody tr {
+        border-bottom: 1px solid var(--pico-muted-border-color);
     }
     #expenses :is(tbody, tfoot) :is(th, td) {
         padding: 0;
         border: 0;
     }
-    #expenses td:is(.expense, .amount) {
-        grid-row: 1;
-    }
-    #expenses td.expense {
-        grid-column: 1;
-    }
-    #expenses td.amount {
-        grid-column: 2;
-    }
+    #expenses td.expense { grid-area: expense; }
+    #expenses td.amount { grid-area: amount; }
+    #expenses td.actions { grid-area: actions; }
     #expenses td.date {
-        grid-row: 2;
-        grid-column: 1;
+        grid-area: date;
         align-self: center;
         color: var(--pico-muted-color);
         font-size: 0.875rem;
     }
-    #expenses td.actions {
-        grid-row: 2;
-        grid-column: 2;
-    }
 }
-.actions {
+.actions, .amount {
     text-align: right;
     white-space: nowrap;
 }
@@ -116,24 +107,19 @@ h2 {
 form.category-header, .category-header input, .category-header input + small {
     margin: 0;
 }
-.amount {
-    text-align: right;
-    white-space: nowrap;
-}
 .editing td {
     vertical-align: top;
 }
-.editing td :is(input, select) {
+.editing td :is(input, select, small) {
     margin: 0 0 0.3rem;
+}
+.editing td :is(input, select) {
     padding: 0.2rem 0.4rem;
     font-size: 0.875rem;
     height: 2.2rem;
 }
 .editing td.amount {
     white-space: normal;
-}
-.editing small {
-    margin: 0 0 0.3rem;
 }
 @media (max-width: 575.98px) {
     #expenses tr.editing, #expenses .editing td {
