@@ -16,6 +16,19 @@
     button[type=submit] {
         width: auto;
     }
+    /* Each category is its own table, so auto layout would size columns differently in each. */
+    #expenses table {
+        table-layout: fixed;
+    }
+    #expenses th.date {
+        width: 15.5rem;
+    }
+    #expenses th.amount {
+        width: 8rem;
+    }
+    #expenses th.actions {
+        width: 10rem;
+    }
 }
 h1 {
     --pico-font-size: 1.6rem;
@@ -23,69 +36,54 @@ h1 {
 h2 {
     --pico-font-size: 1.25rem;
 }
-td {
+#expenses td {
     overflow-wrap: anywhere;
 }
-@media (min-width: 576px) {
-    /* Each category is its own table, so auto layout would size columns differently in each. */
-    table {
-        table-layout: fixed;
-    }
-    th.date {
-        width: 15.5rem;
-    }
-    th.amount {
-        width: 8rem;
-    }
-    th.actions {
-        width: 10rem;
-    }
-}
-/* Three columns are too cramped on phones, so each row becomes a two-line list item.
+/* Four columns are too cramped on phones, so each row becomes a two-line list item.
    The markup carries explicit table roles because changing display drops the implicit ones. */
 @media (max-width: 575.98px) {
-    table, tbody, tfoot {
+    #expenses :is(table, tbody, tfoot) {
         display: block;
     }
     /* Clipped rather than display: none so screen readers still get the column names. */
-    thead {
+    #expenses thead {
         position: absolute;
         width: 1px;
         height: 1px;
         overflow: hidden;
         clip-path: inset(50%);
     }
-    tbody tr, tfoot tr {
+    #expenses :is(tbody, tfoot) tr {
         display: grid;
         grid-template-columns: minmax(0, 1fr) auto;
         column-gap: 1rem;
         padding: 0.5rem 0;
         border-bottom: 1px solid var(--pico-muted-border-color);
     }
-    tfoot tr {
+    #expenses tfoot tr {
         border-bottom: 0;
     }
-    tbody td, tfoot th, tfoot td {
+    #expenses :is(tbody, tfoot) :is(th, td) {
         padding: 0;
         border: 0;
     }
-    td.expense, td.amount {
+    #expenses td:is(.expense, .amount) {
         grid-row: 1;
     }
-    td.expense {
+    #expenses td.expense {
         grid-column: 1;
     }
-    td.amount {
+    #expenses td.amount {
         grid-column: 2;
     }
-    td.date {
+    #expenses td.date {
         grid-row: 2;
         grid-column: 1;
         align-self: center;
         color: var(--pico-muted-color);
         font-size: 0.875rem;
     }
-    td.actions {
+    #expenses td.actions {
         grid-row: 2;
         grid-column: 2;
     }
@@ -138,7 +136,7 @@ form.category-header, .category-header input, .category-header input + small {
     margin: 0 0 0.3rem;
 }
 @media (max-width: 575.98px) {
-    tbody tr.editing, .editing td {
+    #expenses tr.editing, #expenses .editing td {
         display: block;
     }
     /* iOS zooms the page when focusing inputs under 16px. */
@@ -328,23 +326,9 @@ article {
 .series-key {
     background: currentColor;
 }
-/* These override the phone layout above: a table of short numbers still fits. */
 .history table {
-    display: table;
-    table-layout: auto;
     font-size: 0.875rem;
     font-variant-numeric: tabular-nums;
-}
-.history thead {
-    display: table-header-group;
-    position: static;
-    clip-path: none;
-}
-.history tbody {
-    display: table-row-group;
-}
-.history tr {
-    display: table-row;
 }
 .history :is(th, td) {
     padding: 0.3rem 0.4rem;
