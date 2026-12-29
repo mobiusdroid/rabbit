@@ -34,7 +34,9 @@ func TestMigrationBackup(t *testing.T) {
 	}
 	checkSnapshot(t, backup, "SELECT c.name='Travel' AND amount=0.29 FROM categories c JOIN expense_items e ON c.id=e.category_id WHERE e.id=11")
 
-	if _, err := db.Exec("ALTER TABLE monthly_budget DROP COLUMN spent_cents"); err != nil {
+	if _, err := db.Exec(`ALTER TABLE monthly_budget ADD COLUMN spent_cents INTEGER NOT NULL DEFAULT 999 CHECK(typeof(spent_cents) = 'integer' AND spent_cents >= 0);
+		ALTER TABLE monthly_budget ADD COLUMN surplus_cents INTEGER NOT NULL DEFAULT 999 CHECK(typeof(surplus_cents) = 'integer' AND surplus_cents >= 0);
+		ALTER TABLE monthly_budget ADD COLUMN deficit_cents INTEGER NOT NULL DEFAULT 999 CHECK(typeof(deficit_cents) = 'integer' AND deficit_cents >= 0);`); err != nil {
 		t.Fatal(err)
 	}
 	db.Close()
@@ -42,9 +44,14 @@ func TestMigrationBackup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	app := &App{db: db}
+	if app.countRows(t, "pragma_table_info('monthly_budget') WHERE name IN ('spent_cents','surplus_cents','deficit_cents')") != 0 {
+		t.Error("obsolete balances survived migration")
+	}
+	app.checkBalance(t, "upgrade", "2026-01", 1, 0)
 	db.Close()
 	checkSnapshot(t, backup, `SELECT c.name='Holiday' AND amount_cents=29 AND
-		NOT EXISTS(SELECT 1 FROM pragma_table_info('monthly_budget') WHERE name='spent_cents')
+		EXISTS(SELECT 1 FROM monthly_budget WHERE spent_cents=999 AND surplus_cents=999 AND deficit_cents=999)
 		FROM categories c JOIN expense_items e ON c.id=e.category_id WHERE e.id=11`)
 	entries, err := os.ReadDir(filepath.Dir(path))
 	if err != nil || len(entries) != 2 {
@@ -73,7 +80,7 @@ func checkSnapshot(t *testing.T, path, query string) {
 	}
 }
 
-// TestNoBackupOnInitialization checks creation and routine balance repairs skip the backup.
+// TestNoBackupOnInitialization checks creation and ordinary restarts skip the backup.
 func TestNoBackupOnInitialization(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "new.db")
 	for range 2 {

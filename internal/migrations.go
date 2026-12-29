@@ -11,8 +11,10 @@ const defaultCategorySlug = "uncategorized"
 const amountColumn = `amount_cents INTEGER NOT NULL DEFAULT 0
 	CHECK(typeof(amount_cents) = 'integer' AND amount_cents BETWEEN 0 AND 9999999999)`
 
-// initializeDB backs up path before upgrading its schema on conn and repairs historical
-// balances. It returns an error and rolls back the entire upgrade on failure.
+var obsoleteBalances = []string{"spent", "surplus", "deficit", "spent_cents", "surplus_cents", "deficit_cents"}
+
+// initializeDB backs up path before upgrading its schema on conn. It returns
+// an error and rolls back the entire upgrade on failure.
 func initializeDB(conn *sql.DB, path string) error {
 	tx, err := conn.Begin()
 	if err != nil {
@@ -80,12 +82,15 @@ func initializeDB(conn *sql.DB, path string) error {
 	if _, err := tx.Exec(`
 		CREATE UNIQUE INDEX IF NOT EXISTS expense_submission ON expense_items(submission_id) WHERE submission_id IS NOT NULL;
 		CREATE INDEX IF NOT EXISTS expense_category ON expense_items(category_id);
-		CREATE INDEX IF NOT EXISTS expense_timestamp_amount ON expense_items(timestamp, amount_cents);
-		INSERT INTO monthly_budget (month, amount_cents, has_budget)
-		SELECT DISTINCT substr(timestamp, 1, 7), 0, 0 FROM expense_items
-		WHERE substr(timestamp, 1, 7) NOT IN (SELECT month FROM monthly_budget);
-		WITH affected AS (SELECT id, month FROM monthly_budget)` + updateBalancesSQL); err != nil {
+		CREATE INDEX IF NOT EXISTS expense_timestamp_amount ON expense_items(timestamp, amount_cents);`); err != nil {
 		return err
+	}
+	if upgrade {
+		if _, err := tx.Exec(`INSERT INTO monthly_budget (month, amount_cents, has_budget)
+			SELECT DISTINCT substr(timestamp, 1, 7), 0, 0 FROM expense_items
+			WHERE substr(timestamp, 1, 7) NOT IN (SELECT month FROM monthly_budget)`); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }
@@ -137,16 +142,9 @@ func migrateMoney(tx *sql.Tx) error {
 			return err
 		}
 	}
-	// Derived dollar totals may be stale. Rebuild them from the converted expenses.
-	for _, name := range []string{"spent", "surplus", "deficit"} {
+	for _, name := range obsoleteBalances {
 		if columns[name] {
 			if _, err := tx.Exec("ALTER TABLE monthly_budget DROP COLUMN " + name); err != nil {
-				return err
-			}
-		}
-		column := name + "_cents"
-		if !columns[column] {
-			if _, err := tx.Exec("ALTER TABLE monthly_budget ADD COLUMN " + column + " INTEGER NOT NULL DEFAULT 0 CHECK(typeof(" + column + ") = 'integer' AND " + column + " >= 0)"); err != nil {
 				return err
 			}
 		}

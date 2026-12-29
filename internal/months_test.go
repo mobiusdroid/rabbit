@@ -46,8 +46,8 @@ func TestSelectMonth(t *testing.T) {
 	}
 }
 
-// TestPreviousMonth checks every change made while viewing an earlier month saves
-// that month's balance, leaves the current one alone, and returns to that month.
+// TestPreviousMonth checks every change made while viewing an earlier month
+// affects that month, leaves the current one alone, and returns to that month.
 func TestPreviousMonth(t *testing.T) {
 	app := newTestApp(t)
 	start := monthSlots(time.Now())[8].Start

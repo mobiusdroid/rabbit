@@ -59,7 +59,7 @@ cases to see the impact of increasing monthly activity from 100 to 1,000 expense
 network and browser time. `ExpenseList` and `CategoryTrends` isolate database
 reads. `Edit` alternates amounts on one expense. One `AddDelete` operation saves
 and deletes an expense to keep the database size stable. Both write benchmarks
-include form handling, balance updates and commits.
+include form handling, recording the expense month and committing the changes.
 
 Compare repeated runs on the same machine and filesystem without `-race`.
 Go allocation counts exclude SQLite memory outside the Go heap.

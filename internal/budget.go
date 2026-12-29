@@ -36,7 +36,7 @@ func (app *App) setBudgetHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err := app.execAndUpdateBalances(nil, value, `INSERT INTO monthly_budget (month, amount_cents) VALUES (?, ?)
+	_, err := app.db.Exec(`INSERT INTO monthly_budget (month, amount_cents) VALUES (?, ?)
 		ON CONFLICT (month) DO UPDATE SET amount_cents = excluded.amount_cents, has_budget = 1`,
 		value, amount)
 	if err != nil {

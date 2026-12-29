@@ -9,8 +9,8 @@ import (
 	"testing"
 )
 
-// TestOldDatabaseGainsBalances checks openDB upgrades a table without the columns.
-func TestOldDatabaseGainsBalances(t *testing.T) {
+// TestLegacyBudgetHistory checks dollar budgets and expenses survive conversion and reopening.
+func TestLegacyBudgetHistory(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "old.db")
 	old, err := sql.Open("sqlite", path)
 	if err != nil {
@@ -93,12 +93,12 @@ func TestRepairOrphanedExpenses(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var recovered, valid, spent int
+		var recovered, valid int
 		err = conn.QueryRow(`SELECT SUM(CASE WHEN c.slug = ? THEN e.amount_cents ELSE 0 END),
-			SUM(CASE WHEN c.name = 'Food' THEN e.amount_cents ELSE 0 END),
-			(SELECT spent_cents FROM monthly_budget WHERE month = '2026-01')
+			SUM(CASE WHEN c.name = 'Food' THEN e.amount_cents ELSE 0 END)
 			FROM expense_items e JOIN categories c ON e.category_id = c.id`, defaultCategorySlug).
-			Scan(&recovered, &valid, &spent)
+			Scan(&recovered, &valid)
+		spent := (&App{db: conn}).historyMonth(t, "2026-01").Spent
 		conn.Close()
 		if err != nil || recovered != 25 || valid != 10 || spent != 35 {
 			t.Fatalf("got default %d, Food %d, spent %d, %v", recovered, valid, spent, err)
@@ -116,7 +116,7 @@ func TestBudgetUpgrade(t *testing.T) {
 	}
 	_, err = old.Exec(`
 		ALTER TABLE monthly_budget DROP COLUMN has_budget;
-		ALTER TABLE monthly_budget DROP COLUMN spent_cents;
+		ALTER TABLE monthly_budget ADD COLUMN deficit_cents INTEGER DEFAULT 0;
 		INSERT INTO monthly_budget (month, amount_cents, deficit_cents) VALUES (?1, 0, 20), ('2000-02', 5000, 0);
 		INSERT INTO expense_items (name, timestamp, amount_cents, category_id) VALUES ('Lunch', ?1 || '-01T12:00', 2000, 1);`, month)
 	old.Close()
@@ -129,17 +129,13 @@ func TestBudgetUpgrade(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { conn.Close() })
-		var set bool
-		var spent, deficit int
-		if err := conn.QueryRow("SELECT has_budget, spent_cents, deficit_cents FROM monthly_budget WHERE month = ?", month).Scan(&set, &spent, &deficit); err != nil {
-			t.Fatal(err)
-		}
-		wantDeficit := 0
+		m := (&App{db: conn}).historyMonth(t, month)
+		var wantDeficit Money
 		if explicit {
 			wantDeficit = 2000
 		}
-		if set != explicit || spent != 2000 || deficit != wantDeficit {
-			t.Errorf("explicit %v: got set %v, spent %d, deficit %d", explicit, set, spent, deficit)
+		if m.HasBudget != explicit || m.Spent != 2000 || m.Deficit != wantDeficit {
+			t.Errorf("explicit %v: got %+v", explicit, m)
 		}
 		var amount int
 		if err := conn.QueryRow("SELECT amount_cents FROM monthly_budget WHERE month = '2000-02' AND has_budget").Scan(&amount); err != nil || amount != 5000 {
@@ -218,12 +214,13 @@ func TestMoneyMigration(t *testing.T) {
 				{6, true, 0, 1234, 0, 1234},
 				{7, false, 0, 10000000000, 0, 0},
 			} {
-				var set bool
-				var amount, spent, surplus, deficit Money
-				err := conn.QueryRow(`SELECT has_budget, amount_cents, spent_cents, surplus_cents, deficit_cents
-					FROM monthly_budget WHERE id=?`, tc.id).Scan(&set, &amount, &spent, &surplus, &deficit)
-				if err != nil || set != tc.set || amount != tc.amount || spent != tc.spent || surplus != tc.surplus || deficit != tc.deficit {
-					t.Errorf("budget %d: got %v %d %d %d %d, %v", tc.id, set, amount, spent, surplus, deficit, err)
+				var month string
+				if err := conn.QueryRow("SELECT month FROM monthly_budget WHERE id=?", tc.id).Scan(&month); err != nil {
+					t.Fatal(err)
+				}
+				m := app.historyMonth(t, month)
+				if m.HasBudget != tc.set || m.Budget != tc.amount || m.Spent != tc.spent || m.Surplus != tc.surplus || m.Deficit != tc.deficit {
+					t.Errorf("budget %d: got %+v", tc.id, m)
 				}
 			}
 		})

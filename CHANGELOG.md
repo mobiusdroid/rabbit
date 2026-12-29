@@ -6,6 +6,11 @@ All notable changes to rabbit are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Calculate monthly balances from expenses when displaying history. The first
+  launch backs up databases with stored totals before removing those columns.
+
 ## [1.0.0] - 2026-12-27
 
 ### Added

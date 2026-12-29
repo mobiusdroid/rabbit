@@ -128,22 +128,12 @@ func (app *App) saveExpense(w http.ResponseWriter, r *http.Request, id int) {
 	}
 	form.ID = id
 	if len(form.Errors) == 0 {
-		month := form.Timestamp[:len("2006-01")]
-		if id == 0 {
-			// Older forms have no submission ID. NULL lets them save independently.
-			err = app.execAndUpdateBalances(nil, month,
-				`INSERT INTO expense_items (name, description, timestamp, amount_cents, category_id, submission_id)
-				VALUES (?, ?, ?, ?, ?, NULLIF(?, ''))`,
-				form.Name, form.Description, form.Timestamp, amount, form.CategoryID, r.PostFormValue("submission_id"))
-		} else {
-			err = app.execAndUpdateBalances(&id, month,
-				"UPDATE expense_items SET name = ?, description = ?, timestamp = ?, amount_cents = ?, category_id = ? WHERE id = ?",
-				form.Name, form.Description, form.Timestamp, amount, form.CategoryID, id)
-		}
+		err = app.writeExpense(form, amount, r.PostFormValue("submission_id"))
 		switch {
 		case err == nil:
-			if id != 0 {
-				month = r.FormValue("month")
+			month := r.FormValue("month")
+			if id == 0 {
+				month = form.Timestamp[:len("2006-01")]
 			}
 			http.Redirect(w, r, homeURL(month), http.StatusSeeOther)
 			return
@@ -170,6 +160,36 @@ func (app *App) saveExpense(w http.ResponseWriter, r *http.Request, id int) {
 	app.renderHome(w, r, http.StatusUnprocessableEntity, page)
 }
 
+// writeExpense saves form with its validated amount and records the destination
+// month atomically. submissionID deduplicates inserts. A missing edit returns
+// sql.ErrNoRows. Other database failures roll back both changes.
+func (app *App) writeExpense(form ExpenseForm, amount Money, submissionID string) error {
+	tx, err := app.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	if form.ID == 0 {
+		// Older forms have no submission ID. NULL lets them save independently.
+		_, err = tx.Exec(`INSERT INTO expense_items (name, description, timestamp, amount_cents, category_id, submission_id)
+			VALUES (?, ?, ?, ?, ?, NULLIF(?, ''))`,
+			form.Name, form.Description, form.Timestamp, amount, form.CategoryID, submissionID)
+	} else {
+		err = tx.QueryRow(`UPDATE expense_items SET name = ?, description = ?, timestamp = ?, amount_cents = ?, category_id = ?
+			WHERE id = ? RETURNING id`, form.Name, form.Description, form.Timestamp, amount, form.CategoryID, form.ID).Scan(&form.ID)
+	}
+	if err != nil {
+		return err
+	}
+	// Keep the month in history even after its last expense moves or is deleted.
+	if _, err := tx.Exec(`INSERT INTO monthly_budget (month, amount_cents, has_budget)
+		SELECT ?1, 0, 0 WHERE NOT EXISTS (SELECT 1 FROM monthly_budget WHERE month = ?1)`, form.Timestamp[:len("2006-01")]); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // deleteExpenseItemHandler deletes the expense item whose ID is submitted in r
 // and redirects home through w. A non-numeric ID is answered with status 400.
 func (app *App) deleteExpenseItemHandler(w http.ResponseWriter, r *http.Request) {
@@ -184,7 +204,7 @@ func (app *App) deleteExpenseItemHandler(w http.ResponseWriter, r *http.Request)
 	}
 
 	// A missing row is not an error: a double click or stale tab already got its wish.
-	if err := app.execAndUpdateBalances(&id, "", "DELETE FROM expense_items WHERE id = ?", id); err != nil {
+	if _, err := app.db.Exec("DELETE FROM expense_items WHERE id = ?", id); err != nil {
 		serverError(w, "delete expense", err)
 		return
 	}

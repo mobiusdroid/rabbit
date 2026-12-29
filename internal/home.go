@@ -132,17 +132,17 @@ func (app *App) renderHome(w http.ResponseWriter, r *http.Request, status int, p
 	page.Categories = categories
 	now := time.Now()
 	slots := monthSlots(now)
-	months, err := loadHistory(tx, slots)
-	if err != nil {
-		serverError(w, "load spending history", err)
-		return
-	}
-
 	trends, first, err := loadCategoryTrends(tx, slots)
 	if err != nil {
 		serverError(w, "load category trends", err)
 		return
 	}
+	months, err := loadHistory(tx, slots, trends)
+	if err != nil {
+		serverError(w, "load spending history", err)
+		return
+	}
+
 	if err := tx.Commit(); err != nil {
 		serverError(w, "finish page snapshot", err)
 		return

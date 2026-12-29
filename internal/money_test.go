@@ -56,17 +56,17 @@ func TestCentBalances(t *testing.T) {
 	}
 	app.checkBalance(t, "edited", month, 0, 1)
 	slots := monthSlots(time.Now())
-	history, err := loadHistory(app.db, slots)
+	trends, _, err := loadCategoryTrends(app.db, slots)
+	if err != nil || len(trends) != 2 || trends[1].Total != 31 || trends[1].Spent[len(slots)-1] != 31 {
+		t.Errorf("unexpected trends: %+v, %v", trends, err)
+	}
+	history, err := loadHistory(app.db, slots, trends)
 	if err != nil {
 		t.Fatal(err)
 	}
 	last := history[len(slots)-1]
 	if last.Budget != 30 || last.Spent != 31 || last.Deficit != 1 {
 		t.Errorf("unexpected history: %+v", last)
-	}
-	trends, _, err := loadCategoryTrends(app.db, slots)
-	if err != nil || len(trends) != 2 || trends[1].Total != 31 || trends[1].Spent[len(slots)-1] != 31 {
-		t.Errorf("unexpected trends: %+v, %v", trends, err)
 	}
 	home := app.getHome()
 	for _, want := range []string{"$0.31</strong> of $0.30 budget", "$0.01 over budget", "$0.29</td>", "$0.31</span>"} {

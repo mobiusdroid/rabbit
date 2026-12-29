@@ -34,8 +34,8 @@ func benchmarkApp(b *testing.B, now time.Time, months, perMonth int) *App {
 			100+n%5000, 1+n%20 FROM entries`, months*perMonth, now.Format("2006-01")+"-01", perMonth); err != nil {
 		b.Fatal(err)
 	}
-	// Populate the same derived balances that a real database has on startup.
-	if err := initializeDB(db, path); err != nil {
+	if _, err := db.Exec(`INSERT INTO monthly_budget (month, amount_cents, has_budget)
+		SELECT DISTINCT substr(timestamp, 1, 7), 0, 0 FROM expense_items`); err != nil {
 		b.Fatal(err)
 	}
 	var count int

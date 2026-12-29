@@ -154,9 +154,8 @@ func TestConcurrentCategoryDeletion(t *testing.T) {
 	if app.countRows(t, "expense_items") != want || app.countRows(t, "expense_items WHERE category_id=1") != want {
 		t.Errorf("expected %d expenses in the default category", want)
 	}
-	var spent int
-	if err := app.db.QueryRow("SELECT spent_cents FROM monthly_budget WHERE month=?", month).Scan(&spent); err != nil || spent != 29*want {
-		t.Errorf("got %d cents, %v, want %d", spent, err, 29*want)
+	if spent := app.historyMonth(t, month).Spent; spent != Money(29*want) {
+		t.Errorf("got %d cents, want %d", spent, 29*want)
 	}
 }
 
@@ -207,12 +206,12 @@ func TestConcurrentExpenseEdits(t *testing.T) {
 		t.Fatalf("neither edit survived intact: %+v", saved)
 	}
 	for i, month := range months {
-		var spent, want int
+		var want Money
 		if strings.HasPrefix(saved.Timestamp, month) {
-			want = (i + 1) * 100
+			want = Money(i+1) * 100
 		}
-		if err := app.db.QueryRow("SELECT spent_cents FROM monthly_budget WHERE month=?", month).Scan(&spent); err != nil || spent != want {
-			t.Errorf("%s: got %d cents, %v, want %d", month, spent, err, want)
+		if spent := app.historyMonth(t, month).Spent; spent != want {
+			t.Errorf("%s: got %d cents, want %d", month, spent, want)
 		}
 	}
 }
@@ -356,9 +355,8 @@ func TestConcurrentExpenseReplay(t *testing.T) {
 	if w := post(app.addExpenseItemHandler, values); w.Code != http.StatusSeeOther {
 		t.Fatal(w.Code)
 	}
-	var spent int
-	if err := app.db.QueryRow("SELECT spent_cents FROM monthly_budget WHERE month=?", month).Scan(&spent); err != nil || spent != 2500 {
-		t.Fatalf("got %d cents, want 2500: %v", spent, err)
+	if spent := app.historyMonth(t, month).Spent; spent != 2500 {
+		t.Fatalf("got %d cents, want 2500", spent)
 	}
 }
 

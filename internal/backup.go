@@ -30,10 +30,13 @@ func needsMigration(tx *sql.Tx) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	for _, name := range obsoleteBalances {
+		if budgets[name] {
+			return true, nil
+		}
+	}
 	return !expenses["amount_cents"] || !expenses["submission_id"] ||
-		!budgets["amount_cents"] || !budgets["has_budget"] ||
-		!budgets["spent_cents"] || !budgets["surplus_cents"] || !budgets["deficit_cents"] ||
-		budgets["spent"] || budgets["surplus"] || budgets["deficit"], nil
+		!budgets["amount_cents"] || !budgets["has_budget"], nil
 }
 
 // backupDatabase snapshots the database at path through db and replaces its one

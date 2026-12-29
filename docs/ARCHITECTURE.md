@@ -23,15 +23,14 @@ package. For example, `home.go` loads chart data through `history.go` and
 | [database.go](../internal/database.go) | SQLite connection pool, lock settings and constraint errors | [database_test.go](../internal/database_test.go) |
 | [backup.go](../internal/backup.go) | Schema change detection and the single pre-migration snapshot | [backup_test.go](../internal/backup_test.go) |
 | [migrations.go](../internal/migrations.go) | Schema creation, money migration, default category and startup repairs | [migrations_test.go](../internal/migrations_test.go) |
-| [balances.go](../internal/balances.go) | Transactional writes and recalculation of affected months | [balances_test.go](../internal/balances_test.go) |
-| [budget.go](../internal/budget.go) | Monthly budget lookup and submission | [budget_test.go](../internal/budget_test.go) |
+| [budget.go](../internal/budget.go) | Monthly budget submission | [budget_test.go](../internal/budget_test.go) |
 | [categories.go](../internal/categories.go) | Category forms, editing, deletion and expense reassignment | [categories_test.go](../internal/categories_test.go) |
 | [expenses.go](../internal/expenses.go) | Expense forms, creation, editing and deletion | [expenses_test.go](../internal/expenses_test.go) |
 | [forms.go](../internal/forms.go) | Form size limits, text validation and timestamp checks | [forms_test.go](../internal/forms_test.go) |
 | [money.go](../internal/money.go) | Decimal parsing, integer cents and dollar formatting | [money_test.go](../internal/money_test.go) |
 | [months.go](../internal/months.go) | Month selection, date limits and chart time slots | [months_test.go](../internal/months_test.go) |
 | [home.go](../internal/home.go) | Embedded assets, page assembly and monthly expense listing | [home_test.go](../internal/home_test.go) |
-| [history.go](../internal/history.go) | Monthly spending and budget data for the history chart | [history_test.go](../internal/history_test.go) |
+| [history.go](../internal/history.go) | Monthly spending and budget data for the history chart | [history_test.go](../internal/history_test.go), [balances_test.go](../internal/balances_test.go) |
 | [trends.go](../internal/trends.go) | Category spending queries, ranking and grouping | [trends_test.go](../internal/trends_test.go) |
 | [charts.go](../internal/charts.go) | Chart scales, gridlines, SVG bars and trend line coordinates | [charts_test.go](../internal/charts_test.go) |
 
@@ -165,9 +164,9 @@ flowchart TD
     initializeDB & loadCategoriesWithItems & loadCategoryTrends --> expenseItems[("table expense_items")]
     saveCategory & loadCategoryForm & deleteCategory & ensureDefaultCategory & newExpenseForm --> categories
     deleteCategory -- "moves to default category" --> expenseItems
-    saveExpense & deleteExpenseItemHandler & setBudgetHandler --> execAndUpdateBalances["App.execAndUpdateBalances()"]
-    loadExpenseForm & execAndUpdateBalances & migrateMoney --> expenseItems
-    initializeDB & loadHistory & execAndUpdateBalances & migrateMoney --> monthlyBudget[("table monthly_budget")]
+    saveExpense --> writeExpense["App.writeExpense()"]
+    loadExpenseForm & writeExpense & deleteExpenseItemHandler & migrateMoney --> expenseItems
+    initializeDB & loadHistory & writeExpense & setBudgetHandler & migrateMoney --> monthlyBudget[("table monthly_budget")]
 
 ```
 
@@ -204,12 +203,10 @@ in one read-only transaction. SQLite takes the snapshot at the first read.
 The driver uses a deferred transaction for these reads, leaving the writer slot
 available. The transaction ends before chart construction and HTML rendering.
 
-Write transactions use `BEGIN IMMEDIATE` so a move or delete reserves the writer
-slot before reading the original month or category. This prevents competing
-readers from trying to upgrade their locks at the same time. If two edits target
-the same expense, the last committed edit wins. Each move recalculates balances
-from the state left by the preceding transaction. Editing a category or expense
-that has already been deleted returns HTTP 404.
+Explicit write transactions use `BEGIN IMMEDIATE` to reserve the writer slot
+before reading or making changes. If two edits target the same expense, the
+last committed edit wins. Editing a category or expense that has already been
+deleted returns HTTP 404.
 
 Each rendered add-expense form carries a random `submission_id`. A unique index
 on non-null IDs in `expense_items` lets only one concurrent insert from the same
@@ -291,8 +288,7 @@ with two decimal places. Charts convert to floating point for scaling and drawin
 
 On startup, `initializeDB()` starts an immediate transaction before inspecting the
 schema. `needsMigration()` checks existing tables, columns and indexes. Keep this
-check in sync with schema changes. Creating a database and repairing balances
-on an ordinary restart skip the backup.
+check in sync with schema changes. New databases and ordinary restarts skip the backup.
 
 Before the first schema change, `backupDatabase()` uses a second connection and
 SQLite's `VACUUM INTO` to include committed data from the write-ahead log. The
@@ -302,7 +298,7 @@ private temporary file in the same directory before renaming it over
 stops before migration. A later migration failure rolls back the transaction
 and leaves the pre-migration copy available.
 
-The upgrade and balance rebuild share one transaction. `migrateMoney()` converts
+`migrateMoney()` converts
 each legacy `amount` column once, checking
 that values round-trip through cents before removing the old column. An invalid
 value stops startup with the table and row ID and rolls back the upgrade. The
@@ -318,18 +314,20 @@ month's earlier amount. A new month has no row until a budget is saved or an exp
 is dated in it. The `has_budget` flag distinguishes a saved $0 budget from a month
 with spending and no budget. Saving any amount, including zero, sets the flag.
 
-Each row records total spending in `spent_cents`. Without a budget, both `surplus_cents` and
-`deficit_cents` stay zero. With a budget, they record the amount left or overspent.
-An explicit $0 budget makes all spending a deficit. Every change to a budget or
-expense updates these totals in the same transaction, using the expense date.
+`writeExpense()` records the destination month in the same transaction as the
+expense. A month stays in history even if its last expense moves or is deleted.
+Budget saves and expense deletions each take one SQL statement.
 
-For edits and deletes, `execAndUpdateBalances()` reads the original month inside
-the transaction. An edit that moves an expense updates both months. Other saves
-recalculate just one month. The index on `expense_items(category_id)` supports
-per-category counts and reassignment when deleting a category.
-The index on `expense_items(timestamp, amount_cents)` lets
-SQLite sum spending between the first of that month and the first of the next.
-Startup still rebuilds all months to repair any missing or stale history.
+`loadHistory()` adds the monthly category totals from `loadCategoryTrends()`
+before the chart groups smaller categories. It compares that spending with
+each saved budget to calculate surplus and deficit in cents. Without a budget
+both values are zero. An explicit $0 budget makes all spending a deficit.
+The page reads both charts in the same snapshot.
+
+During an upgrade, the app drops obsolete spending, surplus and deficit columns
+and adds missing month records for existing expenses. Ordinary starts skip this
+backfill. The category index supports counts and reassignment, and the timestamp
+index restricts the expense query to the visible months.
 
 The upgrade preserves explicit zero budgets when `has_budget` exists. Versions
 without the flag used zero for both automatic rows and intentional zero budgets.
