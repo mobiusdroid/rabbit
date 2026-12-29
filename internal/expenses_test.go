@@ -179,9 +179,7 @@ func TestEditExpenseItem(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			app := newTestApp(t)
 			month := currentMonth()
-			if _, err := app.db.Exec("INSERT INTO categories (name) VALUES ('Travel')"); err != nil {
-				t.Fatal(err)
-			}
+			mustExec(t, app.db, "INSERT INTO categories (name) VALUES ('Travel')")
 			for range 2 {
 				app.addExpense(t, month, "Lunch", "5", 1)
 			}
@@ -229,10 +227,8 @@ func TestCategoryDisappearsDuringSave(t *testing.T) {
 				values.Set("id", "1")
 			}
 			// A trigger makes the category disappear after validation without relying on goroutine timing.
-			if _, err := app.db.Exec(`CREATE TRIGGER remove_category BEFORE ` + operation + ` ON expense_items
-				BEGIN DELETE FROM categories WHERE id = NEW.category_id; END`); err != nil {
-				t.Fatal(err)
-			}
+			mustExec(t, app.db, `CREATE TRIGGER remove_category BEFORE `+operation+` ON expense_items
+				BEGIN DELETE FROM categories WHERE id = NEW.category_id; END`)
 			values.Set("category_id", "2")
 			values.Set("amount", "20")
 			w := post(handler, values)
@@ -288,10 +284,8 @@ func TestLegacyExpenseFractions(t *testing.T) {
 		t.Run(tc.stored, func(t *testing.T) {
 			app := newTestApp(t)
 			date := currentMonth() + "-02T"
-			if _, err := app.db.Exec(`INSERT INTO expense_items (name, timestamp, amount_cents, category_id)
-				VALUES ('Lunch', ?, 1250, 2)`, date+tc.stored); err != nil {
-				t.Fatal(err)
-			}
+			mustExec(t, app.db, `INSERT INTO expense_items (name, timestamp, amount_cents, category_id)
+				VALUES ('Lunch', ?, 1250, 2)`, date+tc.stored)
 			form, err := loadExpenseForm(app.db, 1)
 			if err != nil || form.Timestamp != date+tc.input {
 				t.Fatalf("got %q, %v, want %q", form.Timestamp, err, date+tc.input)

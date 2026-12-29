@@ -156,10 +156,8 @@ func TestConcurrentCategoryDeletion(t *testing.T) {
 func TestCategoryEditAfterDeletion(t *testing.T) {
 	app := newTestApp(t)
 	// Force a zero-row update without depending on which goroutine SQLite schedules first.
-	if _, err := app.db.Exec(`CREATE TRIGGER remove_before_edit BEFORE UPDATE ON categories
-		BEGIN DELETE FROM categories WHERE id=OLD.id; SELECT RAISE(IGNORE); END`); err != nil {
-		t.Fatal(err)
-	}
+	mustExec(t, app.db, `CREATE TRIGGER remove_before_edit BEFORE UPDATE ON categories
+		BEGIN DELETE FROM categories WHERE id=OLD.id; SELECT RAISE(IGNORE); END`)
 	w := post(app.editCategoryHandler, url.Values{"id": {"2"}, "name": {"Meals"}})
 	if w.Code != http.StatusNotFound || app.countRows(t, "categories WHERE id=2") != 0 {
 		t.Errorf("expected 404 after deletion, got %d", w.Code)
@@ -252,15 +250,9 @@ func TestConcurrentPageSnapshot(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			file := filepath.Join(t.TempDir(), "snapshot.db")
-			db, err := openDB(file)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer db.Close()
+			db := mustOpenDB(t, file)
 			// WAL lets the writer commit while the page still holds its original snapshot.
-			if _, err := db.Exec("PRAGMA journal_mode=WAL"); err != nil {
-				t.Fatal(err)
-			}
+			mustExec(t, db, "PRAGMA journal_mode=WAL")
 			writer := &App{db: db}
 			values := writer.addExpense(t, currentMonth(), "Lunch", "12.34", 1)
 			base, err := sqlite.NewConnector(file + "?_txlock=immediate")

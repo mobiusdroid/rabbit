@@ -9,10 +9,8 @@ import (
 // TestLoadHistory checks the 12 month range and the totals, across a year boundary.
 func TestLoadHistory(t *testing.T) {
 	app := newTestApp(t)
-	if _, err := app.db.Exec(`INSERT INTO monthly_budget (month, amount_cents) VALUES
-		('2025-03', 1), ('2025-04', 10000), ('2026-03', 10000), ('2026-04', 1)`); err != nil {
-		t.Fatal(err)
-	}
+	mustExec(t, app.db, `INSERT INTO monthly_budget (month, amount_cents) VALUES
+		('2025-03', 1), ('2025-04', 10000), ('2026-03', 10000), ('2026-04', 1)`)
 	slots := monthSlots(time.Date(2026, 3, 31, 12, 0, 0, 0, time.UTC))
 	trends := []CategoryTrend{{Spent: []Money{0: 7450, 11: 12000}}}
 	months, err := loadHistory(app.db, slots, trends)

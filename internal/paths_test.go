@@ -65,10 +65,7 @@ func TestLocateDefaultDB(t *testing.T) {
 		if strings.Contains(logged.String(), "current directory") {
 			t.Errorf("log mentions an old database that does not exist: %q", logged)
 		}
-		conn, err := openDB(path)
-		if err != nil {
-			t.Fatal(err)
-		}
+		conn := mustOpenDB(t, path)
 		conn.Close()
 	}
 }

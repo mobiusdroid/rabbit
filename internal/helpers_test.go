@@ -2,6 +2,7 @@ package internal
 
 import (
 	"bytes"
+	"database/sql"
 	"log"
 	"net/http"
 	"net/http/httptest"
@@ -13,18 +14,36 @@ import (
 	"time"
 )
 
+// mustOpenDB opens and initializes path, failing t on error. The returned pool
+// closes at cleanup unless the caller closes it earlier to test a restart.
+func mustOpenDB(t testing.TB, path string) *sql.DB {
+	t.Helper()
+	db, err := openDB(path)
+	if err != nil {
+		t.Fatalf("open %s: %v", path, err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return db
+}
+
+// mustExec runs setup SQL on db with args and fails t if the statement fails.
+func mustExec(t testing.TB, db *sql.DB, query string, args ...any) {
+	t.Helper()
+	if _, err := db.Exec(query, args...); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // newTestApp returns an isolated app with the default category (ID 1) and Food
 // (ID 2). The pool closes automatically when t finishes.
 func newTestApp(t *testing.T) *App {
 	t.Helper()
-	conn, err := openDB(filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { conn.Close() })
-	if _, err := conn.Exec("INSERT INTO categories (name) VALUES ('Food')"); err != nil {
-		t.Fatal(err)
-	}
+	conn := mustOpenDB(t, filepath.Join(t.TempDir(), "test.db"))
+	mustExec(t, conn, "INSERT INTO categories (name) VALUES ('Food')")
 	return &App{db: conn}
 }
 

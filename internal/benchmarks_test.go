@@ -16,28 +16,18 @@ import (
 func benchmarkApp(b *testing.B, now time.Time, months, perMonth int) *App {
 	b.Helper()
 	path := filepath.Join(b.TempDir(), "bench.db")
-	db, err := openDB(path)
-	if err != nil {
-		b.Fatal(err)
-	}
-	b.Cleanup(func() { db.Close() })
-	if _, err := db.Exec(`WITH RECURSIVE ids(n) AS (
+	db := mustOpenDB(b, path)
+	mustExec(b, db, `WITH RECURSIVE ids(n) AS (
 			VALUES(2) UNION ALL SELECT n+1 FROM ids WHERE n<20
-		) INSERT INTO categories (id,name) SELECT n, 'Category '||n FROM ids`); err != nil {
-		b.Fatal(err)
-	}
-	if _, err := db.Exec(`WITH RECURSIVE entries(n) AS (
+		) INSERT INTO categories (id,name) SELECT n, 'Category '||n FROM ids`)
+	mustExec(b, db, `WITH RECURSIVE entries(n) AS (
 			VALUES(0) UNION ALL SELECT n+1 FROM entries WHERE n+1 < ?1
 		) INSERT INTO expense_items (id,name,timestamp,amount_cents,category_id)
 		SELECT n+1,'Purchase '||n,
 			date(?2, '-'||(n / ?3)||' months', '+'||(n % 28)||' days')||'T12:00',
-			100+n%5000, 1+n%20 FROM entries`, months*perMonth, now.Format("2006-01")+"-01", perMonth); err != nil {
-		b.Fatal(err)
-	}
-	if _, err := db.Exec(`INSERT INTO monthly_budget (month, amount_cents, has_budget)
-		SELECT DISTINCT substr(timestamp, 1, 7), 0, 0 FROM expense_items`); err != nil {
-		b.Fatal(err)
-	}
+			100+n%5000, 1+n%20 FROM entries`, months*perMonth, now.Format("2006-01")+"-01", perMonth)
+	mustExec(b, db, `INSERT INTO monthly_budget (month, amount_cents, has_budget)
+		SELECT DISTINCT substr(timestamp, 1, 7), 0, 0 FROM expense_items`)
 	var count int
 	if err := db.QueryRow("SELECT count(*) FROM expense_items WHERE timestamp >= ?", now.Format("2006-01")+"-01").Scan(&count); err != nil || count != perMonth {
 		b.Fatalf("current month: got %d expenses, want %d (%v)", count, perMonth, err)

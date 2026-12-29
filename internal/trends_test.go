@@ -21,9 +21,7 @@ func TestLoadCategoryTrends(t *testing.T) {
 	}{
 		{"2026-04-01T00:00", 12}, {"2026-03-31T23:59", 11}, {"2025-06-01T00:00", 2}, {"2025-06-02T00:00", 2}, {"2025-03-31T23:59", 0},
 	} {
-		if _, err := app.db.Exec("INSERT INTO expense_items (name, timestamp, amount_cents, category_id) VALUES ('Gum', ?, 10, 2)", tc.timestamp); err != nil {
-			t.Fatal(err)
-		}
+		mustExec(t, app.db, "INSERT INTO expense_items (name, timestamp, amount_cents, category_id) VALUES ('Gum', ?, 10, 2)", tc.timestamp)
 		if _, first, err := loadCategoryTrends(app.db, slots); err != nil || first != tc.wantFirst {
 			t.Errorf("after %s: got first month %d, %v, want %d", tc.timestamp, first, err, tc.wantFirst)
 		}
@@ -131,7 +129,7 @@ func TestTrendWindow(t *testing.T) {
 	// A temporary view makes SQLite fail on access to an out-of-window amount.
 	// This catches unbounded aggregation without depending on wall-clock timings.
 	app.db.SetMaxOpenConns(1)
-	_, err := app.db.Exec(`
+	mustExec(t, app.db, `
 		INSERT INTO expense_items (name, timestamp, amount_cents, category_id) VALUES
 			('Old','2010-01-01T12:00',500,1),
 			('Visible','2026-03-31T23:59:59',125,2),
@@ -140,9 +138,6 @@ func TestTrendWindow(t *testing.T) {
 		SELECT category_id,timestamp,
 			CASE WHEN name='Visible' THEN amount_cents ELSE abs(-9223372036854775808) END AS amount_cents
 		FROM main.expense_items`)
-	if err != nil {
-		t.Fatal(err)
-	}
 	trends, first, err := loadCategoryTrends(app.db, slots)
 	if err != nil {
 		t.Fatal(err)

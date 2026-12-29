@@ -67,9 +67,7 @@ func TestBudgetSummary(t *testing.T) {
 // TestOtherMonthsBudgetIsIgnored checks a budget applies only to its own month.
 func TestOtherMonthsBudgetIsIgnored(t *testing.T) {
 	app := newTestApp(t)
-	if _, err := app.db.Exec("INSERT INTO monthly_budget (month, amount_cents) VALUES ('2000-01', 77700)"); err != nil {
-		t.Fatal(err)
-	}
+	mustExec(t, app.db, "INSERT INTO monthly_budget (month, amount_cents) VALUES ('2000-01', 77700)")
 	if strings.Contains(app.getHome(), "777.00") {
 		t.Error("page shows another month's budget")
 	}

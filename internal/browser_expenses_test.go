@@ -193,10 +193,8 @@ func TestBrowserExpenseSeconds(t *testing.T) {
 func TestBrowserLegacyFraction(t *testing.T) {
 	app := newTestApp(t)
 	stamp := currentMonth() + "-02T12:34:07"
-	if _, err := app.db.Exec(`INSERT INTO expense_items (name, timestamp, amount_cents, category_id)
-		VALUES ('Lunch', ?, 1250, 2)`, stamp+".123456"); err != nil {
-		t.Fatal(err)
-	}
+	mustExec(t, app.db, `INSERT INTO expense_items (name, timestamp, amount_cents, category_id)
+		VALUES ('Lunch', ?, 1250, 2)`, stamp+".123456")
 	b := browserForHandler(t, app.newHandler())
 	b.do(chromedp.Navigate(b.url))
 	b.checkTimestampAfterEdit(stamp, "12:34:07 PM")

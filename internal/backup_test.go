@@ -13,37 +13,24 @@ func TestMigrationBackup(t *testing.T) {
 	path := legacyDatabase(t)
 	backup := path + ".pre-migration.bak"
 	logged := captureLogs(t)
-	db, err := openDB(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec("UPDATE categories SET name='Holiday' WHERE id=7"); err != nil {
-		t.Fatal(err)
-	}
+	db := mustOpenDB(t, path)
+	mustExec(t, db, "UPDATE categories SET name='Holiday' WHERE id=7")
 	db.Close()
 	if !strings.Contains(logged.String(), backup) {
 		t.Errorf("backup location missing from log: %s", logged)
 	}
 	logged.Reset()
-	db, err = openDB(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	db = mustOpenDB(t, path)
 	if strings.Contains(logged.String(), backup) {
 		t.Error("ordinary reopen made a backup")
 	}
 	checkSnapshot(t, backup, "SELECT c.name='Travel' AND amount=0.29 FROM categories c JOIN expense_items e ON c.id=e.category_id WHERE e.id=11")
 
-	if _, err := db.Exec(`ALTER TABLE monthly_budget ADD COLUMN spent_cents INTEGER NOT NULL DEFAULT 999 CHECK(typeof(spent_cents) = 'integer' AND spent_cents >= 0);
+	mustExec(t, db, `ALTER TABLE monthly_budget ADD COLUMN spent_cents INTEGER NOT NULL DEFAULT 999 CHECK(typeof(spent_cents) = 'integer' AND spent_cents >= 0);
 		ALTER TABLE monthly_budget ADD COLUMN surplus_cents INTEGER NOT NULL DEFAULT 999 CHECK(typeof(surplus_cents) = 'integer' AND surplus_cents >= 0);
-		ALTER TABLE monthly_budget ADD COLUMN deficit_cents INTEGER NOT NULL DEFAULT 999 CHECK(typeof(deficit_cents) = 'integer' AND deficit_cents >= 0);`); err != nil {
-		t.Fatal(err)
-	}
+		ALTER TABLE monthly_budget ADD COLUMN deficit_cents INTEGER NOT NULL DEFAULT 999 CHECK(typeof(deficit_cents) = 'integer' AND deficit_cents >= 0);`)
 	db.Close()
-	db, err = openDB(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	db = mustOpenDB(t, path)
 	app := &App{db: db}
 	if app.countRows(t, "pragma_table_info('monthly_budget') WHERE name IN ('spent_cents','surplus_cents','deficit_cents')") != 0 {
 		t.Error("obsolete balances survived migration")
@@ -84,10 +71,7 @@ func checkSnapshot(t *testing.T, path, query string) {
 func TestNoBackupOnInitialization(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "new.db")
 	for range 2 {
-		db, err := openDB(path)
-		if err != nil {
-			t.Fatal(err)
-		}
+		db := mustOpenDB(t, path)
 		db.Close()
 	}
 	entries, err := os.ReadDir(filepath.Dir(path))
@@ -125,16 +109,11 @@ func TestBackupIncludesWAL(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer writer.Close()
-	if _, err := writer.Exec("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; UPDATE categories SET name='Flight' WHERE id=7"); err != nil {
-		t.Fatal(err)
-	}
+	mustExec(t, writer, "PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; UPDATE categories SET name='Flight' WHERE id=7")
 	if info, err := os.Stat(path + "-wal"); err != nil || info.Size() == 0 {
 		t.Fatal("expected a populated WAL")
 	}
-	db, err := openDB(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	db := mustOpenDB(t, path)
 	db.Close()
 	checkSnapshot(t, path+".pre-migration.bak", "SELECT name='Flight' FROM categories WHERE id=7")
 }
@@ -142,10 +121,7 @@ func TestBackupIncludesWAL(t *testing.T) {
 // TestFailedSnapshotKeepsBackup simulates a read failure during replacement.
 func TestFailedSnapshotKeepsBackup(t *testing.T) {
 	path := legacyDatabase(t)
-	db, err := openDB(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	db := mustOpenDB(t, path)
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}

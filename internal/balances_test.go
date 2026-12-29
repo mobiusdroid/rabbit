@@ -103,14 +103,10 @@ func TestLiveSpending(t *testing.T) {
 	app := newTestApp(t)
 	month := currentMonth()
 	app.setBudget(t, month, "10")
-	if _, err := app.db.Exec(`INSERT INTO expense_items (name, timestamp, amount_cents, category_id)
-		VALUES ('Fare', ?1 || '-01T00:00', 650, 1), ('Lunch', ?1 || '-02T00:00', 400, 2)`, month); err != nil {
-		t.Fatal(err)
-	}
+	mustExec(t, app.db, `INSERT INTO expense_items (name, timestamp, amount_cents, category_id)
+		VALUES ('Fare', ?1 || '-01T00:00', 650, 1), ('Lunch', ?1 || '-02T00:00', 400, 2)`, month)
 	app.checkBalance(t, "insert", month, 0, 50)
-	if _, err := app.db.Exec("UPDATE expense_items SET amount_cents = 100 WHERE name = 'Lunch'"); err != nil {
-		t.Fatal(err)
-	}
+	mustExec(t, app.db, "UPDATE expense_items SET amount_cents = 100 WHERE name = 'Lunch'")
 	app.checkBalance(t, "edit", month, 250, 0)
 }
 
@@ -120,9 +116,7 @@ func TestBalanceMoveRollback(t *testing.T) {
 	current, earlier := currentMonth(), earlierMonth()
 	values := app.addExpense(t, current, "Lunch", "10", 1)
 	values.Set("id", "1")
-	if _, err := app.db.Exec(`CREATE TRIGGER fail_history BEFORE INSERT ON monthly_budget BEGIN SELECT RAISE(ABORT, 'failed history'); END`); err != nil {
-		t.Fatal(err)
-	}
+	mustExec(t, app.db, `CREATE TRIGGER fail_history BEFORE INSERT ON monthly_budget BEGIN SELECT RAISE(ABORT, 'failed history'); END`)
 	values.Set("timestamp", earlier+"-01T00:00")
 	values.Set("amount", "20")
 	logged := captureLogs(t)
