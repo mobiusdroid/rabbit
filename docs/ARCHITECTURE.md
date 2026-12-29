@@ -2,8 +2,7 @@
 
 A single Go binary serves one HTML page and stores its data in SQLite.
 The entry point in `main.go` parses the command line and calls `internal.Run`.
-The application and its tests share the `internal` package. The diagram uses paths
-relative to that directory.
+The application and its tests share the `internal` package.
 
 `templates/` and `static/` are built into the binary with `//go:embed`, so it runs from any
 directory and ships as one file. Edits to them show up after a rebuild, not a browser refresh.
@@ -37,8 +36,7 @@ package. For example, `home.go` loads chart data through `history.go` and
 [helpers_test.go](../internal/helpers_test.go) provides temporary apps and request
 helpers. [concurrency_test.go](../internal/concurrency_test.go) exercises simultaneous
 requests against one database. [architecture_test.go](../internal/architecture_test.go)
-checks this file map and the diagram. [architecture_regression_test.go](../internal/architecture_regression_test.go)
-tests the checks with deliberately mismatched examples.
+checks the file map, component diagram and runtime inventory.
 
 [browser_test.go](../internal/browser_test.go) starts headless Chrome and a local
 test server for each browser test. The browser suite covers
@@ -54,121 +52,60 @@ expense lists, category trends and writes against isolated SQLite databases.
 [release_test.go](../internal/release_test.go) checks the extracted ZIP and tar.gz
 archives for the executable, documentation, screenshot and linked files.
 
-## Request flow and dependencies
+## Components
 
-`architecture_test.go` checks the diagram against the Go source, a fresh SQLite database,
-and the template and static files on disk and in the binary. Arrows between Go functions
-and methods represent direct calls. Route arrows connect the registering function to
-each HTTP method and path, then to its handler. The test checks these relationships
-in both directions. Arrows involving tables and files illustrate data flow and are
-reviewed manually.
+Startup opens the database and starts the HTTP server. Requests either load a
+page or submit a change. Rejected forms return to the page with validation
+errors. The page reads one snapshot for the expense list and both charts.
+
+Each production file belongs to one component. File paths are relative to
+`internal/` apart from the CLI entry point `main.go`. Arrows show how the
+components work together. The architecture test checks file membership and
+arrow endpoints. Review the direction and meaning of arrows when changing
+responsibilities.
 
 ```mermaid
 flowchart TD
-    main["main()"] --> Run["Run()"]
-    Run --> serve["serve()"]
-    Run --> start["start()"]
-    start --> locateDB["locateDB()"]
-    locateDB --> defaultDBPath["defaultDBPath()"]
-    start --> openDB["openDB()"]
-    openDB --> initializeDB["initializeDB()"]
-    initializeDB --> needsMigration["needsMigration()"]
-    initializeDB --> backupDatabase["backupDatabase()"]
-    initializeDB --> migrateMoney["migrateMoney()"]
-    initializeDB & migrateMoney & needsMigration --> tableColumns["tableColumns()"]
-    initializeDB --> ensureDefaultCategory["ensureDefaultCategory()"]
-    Run --> newHandler["App.newHandler()"]
-    newHandler --> addSecurityHeaders["addSecurityHeaders()"]
-    newHandler --> allowLocalhostOnly["allowLocalhostOnly()"]
-    newHandler --> refuseUploads["refuseUploads()"]
-    newHandler --> home["GET /"]
-    newHandler --> static["GET /static/"]
-    newHandler --> addCategory["POST /add-category"]
-    newHandler --> showEditCategory["GET /edit-category"]
-    newHandler --> saveEditCategory["POST /edit-category"]
-    newHandler --> deleteCategoryRoute["POST /delete-category"]
-    newHandler --> addExpense["POST /add-expense-item"]
-    newHandler --> showEdit["GET /edit-expense-item"]
-    newHandler --> saveEdit["POST /edit-expense-item"]
-    newHandler --> deleteExpense["POST /delete-expense-item"]
-    newHandler --> setBudget["POST /set-budget"]
+    startup["Startup<br/>main.go, app.go, paths.go"]
+    web["HTTP and security<br/>server.go, middleware.go"]
+    storage["SQLite and upgrades<br/>database.go, backup.go, migrations.go"]
+    changes["Expense, category and budget changes<br/>expenses.go, categories.go, budget.go"]
+    inputs["Validation and formatting<br/>forms.go, money.go, months.go"]
+    page["Page and expense list<br/>home.go"]
+    reports["Spending and balances<br/>history.go, trends.go"]
+    charts["Chart layout<br/>charts.go"]
 
-    home --> homeHandler["App.homeHandler()"]
-    static --> staticHandler["staticHandler()"]
-    staticHandler --> style["static/style.css"]
-    staticHandler --> pico["static/pico.min.css"]
-    staticHandler --> script["static/app.js"]
-    addCategory --> addCategoryHandler["App.addCategoryHandler()"]
-    showEditCategory & saveEditCategory --> editCategoryHandler["App.editCategoryHandler()"]
-    deleteCategoryRoute --> deleteCategoryHandler["App.deleteCategoryHandler()"]
-    addExpense --> addExpenseItemHandler["App.addExpenseItemHandler()"]
-    showEdit & saveEdit --> editExpenseItemHandler["App.editExpenseItemHandler()"]
-    deleteExpense --> deleteExpenseItemHandler["App.deleteExpenseItemHandler()"]
-    setBudget --> setBudgetHandler["App.setBudgetHandler()"]
-
-    addCategoryHandler & deleteCategoryHandler & addExpenseItemHandler & deleteExpenseItemHandler & setBudgetHandler --> parsePostForm["parsePostForm()"]
-    editCategoryHandler & editExpenseItemHandler --> parseEditForm["parseEditForm()"]
-    parsePostForm & parseEditForm --> parseForm["parseForm()"]
-    renderHome --> loadCategoryForm["loadCategoryForm()"]
-    deleteCategoryHandler --> deleteCategory["App.deleteCategory()"]
-    addCategoryHandler & editCategoryHandler --> saveCategory["App.saveCategory()"]
-    addExpenseItemHandler & editExpenseItemHandler --> saveExpense["App.saveExpense()"]
-    saveCategory --> newCategoryForm["newCategoryForm()"]
-    saveCategory & saveExpense --> isUniqueViolation["isUniqueViolation()"]
-    saveExpense --> newExpenseForm["App.newExpenseForm()"]
-    saveExpense --> isForeignKeyViolation["isForeignKeyViolation()"]
-    renderHome --> loadExpenseForm["loadExpenseForm()"]
-    newCategoryForm & newExpenseForm --> validateText["validateText()"]
-    newExpenseForm --> validateTimestamp["validateTimestamp()"]
-    newExpenseForm & setBudgetHandler --> parseAmount["parseAmount()"]
-    parseAmount & renderHome & loadExpenseForm --> formatAmount["formatAmount()"]
-
-    homeHandler --> renderHome["App.renderHome()"]
-    editExpenseItemHandler -- "row as form" --> renderHome
-    editCategoryHandler -- "heading as form" --> renderHome
-    saveCategory & saveExpense & setBudgetHandler -- "invalid input (422)" --> renderHome
-    renderHome & saveCategory & deleteCategoryHandler & saveExpense & deleteExpenseItemHandler & setBudgetHandler -- "unexpected failure (500)" --> serverError["serverError()"]
-    renderHome --> loadCategoriesWithItems["loadCategoriesWithItems()"]
-    homeHandler & editCategoryHandler & editExpenseItemHandler & saveCategory & saveExpense & setBudgetHandler --> selectMonth["selectMonth()"]
-    saveCategory & deleteCategoryHandler & saveExpense & deleteExpenseItemHandler & setBudgetHandler --> homeURL["homeURL()"]
-    homeURL --> selectMonth
-    renderHome --> loadHistory["loadHistory()"]
-    renderHome --> newHistoryChart["newHistoryChart()"]
-    renderHome & validateTimestamp --> dateRange["dateRange()"]
-    renderHome --> monthSlots["monthSlots()"]
-    selectMonth & dateRange & monthSlots --> monthRange["monthRange()"]
-    renderHome --> loadCategoryTrends["loadCategoryTrends()"]
-    renderHome --> limitTrends["limitTrends()"]
-    renderHome --> newTrendChart["newTrendChart()"]
-    newHistoryChart & newTrendChart --> newScale["newScale()"]
-    newScale --> tickStep["tickStep()"]
-    newScale --> axisLabel["axisLabel()"]
-    newHistoryChart --> barPath["barPath()"]
-    renderHome --> index["templates/index.html"]
-    index -- "loads" --> static
-    index --> monthForms["templates/months.html"]
-    index --> categoryForms["templates/categories.html"]
-    index --> budgetForms["templates/budget.html"]
-    index --> expenseForms["templates/expenses.html"]
-    index --> expenseList["templates/expense-list.html"]
-    expenseList --> formatTime["formatTime()"]
-    expenseList -- "edit category" --> categoryForms
-    expenseList -- "edit expense" --> expenseForms
-    categoryForms & expenseForms & budgetForms & expenseList -- "month-field" --> monthForms
-    index --> history["templates/history.html"]
-    index --> trends["templates/trends.html"]
-    budgetForms & expenseList & history & trends --> formatAmount
-    history & trends --> chartComponents["templates/chart-components.html"]
-
-    initializeDB & loadCategoriesWithItems & loadCategoryTrends --> categories[("table categories")]
-    initializeDB & loadCategoriesWithItems & loadCategoryTrends --> expenseItems[("table expense_items")]
-    saveCategory & loadCategoryForm & deleteCategory & ensureDefaultCategory & newExpenseForm --> categories
-    deleteCategory -- "moves to default category" --> expenseItems
-    saveExpense --> writeExpense["App.writeExpense()"]
-    loadExpenseForm & writeExpense & deleteExpenseItemHandler & migrateMoney --> expenseItems
-    initializeDB & loadHistory & writeExpense & setBudgetHandler & migrateMoney --> monthlyBudget[("table monthly_budget")]
-
+    startup --> web
+    startup --> storage
+    web --> changes
+    web --> page
+    changes --> inputs
+    changes --> storage
+    changes --> page
+    page --> inputs
+    page --> storage
+    page --> reports
+    page --> charts
+    reports --> storage
 ```
+
+## Runtime inventory
+
+| Resource | Registered or stored names |
+|---|---|
+| Page and static routes | `/`, `/static/` |
+| Expense routes | `/add-expense-item`, `/edit-expense-item`, `/delete-expense-item` |
+| Category routes | `/add-category`, `/edit-category`, `/delete-category` |
+| Budget route | `/set-budget` |
+| SQLite tables | `categories`, `expense_items`, `monthly_budget` |
+| Page templates | `templates/index.html`, `templates/months.html`, `templates/expense-list.html` |
+| Form templates | `templates/expenses.html`, `templates/categories.html`, `templates/budget.html` |
+| Chart templates | `templates/history.html`, `templates/trends.html`, `templates/chart-components.html` |
+| Static files | `static/app.js`, `static/style.css`, `static/pico.min.css` |
+
+GET opens the page, static files and edit forms. POST saves changes. The
+architecture test checks registered route patterns. Handler and browser tests
+exercise request methods, redirects and validation.
 
 ## Application state
 

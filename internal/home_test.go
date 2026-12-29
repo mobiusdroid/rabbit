@@ -11,7 +11,7 @@ import (
 // that only render while editing or displaying validation errors.
 func TestPageHasNothingInline(t *testing.T) {
 	inline := regexp.MustCompile(`(?i)<style|\sstyle=|\son[a-z]+=|javascript:|https?://|<script[^>]*>[^<]`)
-	for name := range projectFiles(t, assets, "templates") {
+	for _, name := range projectFiles(t, assets, "templates") {
 		if path.Ext(name) != ".html" {
 			continue
 		}

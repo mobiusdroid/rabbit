@@ -83,25 +83,18 @@ To debug one interaction, use a narrower test name such as
 
 ### Keeping the architecture documentation current
 
-Run `go test -count=1 -run Architecture ./internal` after changing the code or
-[architecture diagram](ARCHITECTURE.md). Failures list the exact nodes and arrows
-missing on either side. Update the diagram in the same change. When adding,
-renaming or moving a Go file, update the links in the [Go file map](ARCHITECTURE.md#go-file-map).
-The map includes tests as well as application code.
+Run `go test -count=1 -run Architecture ./internal` to check the
+[architecture guide](ARCHITECTURE.md). A helper rename or a change to a
+function call within a component requires no diagram edits.
 
-- Use one Mermaid `flowchart TD` block. Define each node once with a unique ID and
-  quoted label. Use one arrow per line, optionally grouping sources with `&`.
-- Label functions as `name()` and methods as `Type.name()`. Include direct calls
-  between named Go functions. The check follows local calls, receiver methods and
-  the current application entry points. It does not resolve indirect calls.
-- Give each HTTP method and path its own node, even when two share a handler.
-  Use literal patterns and named handlers. For path-only registrations, the test
-  recognizes `parsePostForm` as POST and `parseEditForm` with an `http.MethodPost` check as
-  GET and POST. Plain page handlers default to GET. Use explicit method patterns
-  for other methods. HTTP tests verify the actual responses and redirects.
-- Use `table name` for tables created by database initialization. Include full paths
-  under `templates/` and `static/`, including nested files. Check table and file
-  relationships manually when changing queries or templates.
+- Link every Go source and test file in the [file map](ARCHITECTURE.md#go-file-map).
+- List each production file once in the [component diagram](ARCHITECTURE.md#components).
+  Use one `id["Component name<br/>file.go, other.go"]` per line followed by
+  `source --> destination` lines. Review the arrows when data flow changes.
+- Keep the [runtime inventory](ARCHITECTURE.md#runtime-inventory) in sync with
+  literal HTTP route patterns, SQLite tables and files under `templates/` and
+  `static/`. Put each name in backticks. The test also compares embedded files
+  with the files on disk.
 
 ## Checks before pushing
 
